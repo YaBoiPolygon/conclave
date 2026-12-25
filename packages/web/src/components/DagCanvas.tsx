@@ -14,12 +14,12 @@ interface PositionedNode {
   y: number;
 }
 
-const NODE_W = 216;
+const NODE_W = 194;
 const NODE_H = 92;
-const COL_GAP = 56;
+const COL_GAP = 42;
 const ROW_GAP = 22;
-const PAD_X = 20;
-const PAD_Y = 20;
+const PAD_X = 14;
+const PAD_Y = 14;
 
 function statusColor(status: string): string {
   switch (status) {
@@ -133,10 +133,9 @@ export function DagCanvas({ stages, selectedStageId, onSelectStage }: DagCanvasP
   return (
     <div className="dag-wrap" role="region" aria-label="Execution stage DAG">
       <svg
-        width={totalWidth}
-        height={totalHeight}
+        width="100%"
         viewBox={`0 0 ${totalWidth} ${totalHeight}`}
-        style={{ display: 'block', minWidth: totalWidth }}
+        style={{ display: 'block', width: '100%', height: 'auto', minWidth: Math.min(totalWidth, 560) }}
       >
         <defs>
           <marker id="arrow-std" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
@@ -185,7 +184,7 @@ export function DagCanvas({ stages, selectedStageId, onSelectStage }: DagCanvasP
           const scoreLabel = picked
             ? `${picked.weightedScore.toFixed(1)} ±${picked.uncertainty.toFixed(1)}`
             : isLocalVerifier
-              ? 'deterministic · 0 calls'
+              ? '0 model calls'
               : 'unrouted';
 
           return (

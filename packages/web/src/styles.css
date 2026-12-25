@@ -678,7 +678,23 @@ a:focus-visible {
   .main {
     padding: 12px;
   }
+  .composer-row {
+    grid-template-columns: 1fr;
+  }
+  .composer-row > * {
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+  }
   .event-row {
     grid-template-columns: 36px 1fr;
   }
+}
+
+.lab-openai,
+.lab-anthropic,
+.lab-google,
+.lab-deepseek,
+.lab-other {
+  white-space: nowrap;
 }
