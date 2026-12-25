@@ -1,0 +1,8 @@
+{
+  "id": "writing-rfc-migration-v1",
+  "version": "1.0.0",
+  "title": "Zero-Downtime Dual-Write Postgres Schema Migration RFC",
+  "taskClass": "writing",
+  "deliverable": "technical_rfc",
+  "prompt": "Write a crisp engineering RFC for migrating a 120M-row `orders` table in PostgreSQL from integer `id` (INT4) to `BIGINT` (INT8) with zero downtime.\n\nRequired sections (use exact markdown H2 headings):\n- `## Context & Constraints` (must state 120M rows, <50ms write lock ceiling, zero downtime)\n- `## Expand-Contract Phases` (must specify expand column, dual-write trigger/app write, chunked idempotent backfill, shadow verification, atomic cutover)\n- `## Backfill & Idempotency` (chunk size, throttling, resumable cursor, vacuum/bloat control)\n- `## Cutover & Rollback` (explicit lock_timeout, rollback trigger threshold, instant revert path before contract)\n- `## Verification Plan` (row-count + checksum parity query, canary metrics)\n\nTarget length: 300–700 words. Be concrete and operational—no generic filler."
+}

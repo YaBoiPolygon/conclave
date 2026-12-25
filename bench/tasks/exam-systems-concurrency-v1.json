@@ -1,0 +1,8 @@
+{
+  "id": "exam-systems-concurrency-v1",
+  "version": "1.0.0",
+  "title": "Distributed Systems & Concurrency Invariants Exam",
+  "taskClass": "exam_style",
+  "deliverable": "structured_exam",
+  "prompt": "Answer all four distributed-systems & concurrency questions with precision and return a JSON object (either directly or inside a ```json block) with exact fields:\n\nQ1 (`q1_relation`): Given vector clocks V(e1) = [3, 1, 2] and V(e2) = [2, 2, 2], what is the causal relation between e1 and e2? Must be one of: \"happens_before\", \"happens_after\", \"concurrent\", \"identical\".\n\nQ2 (`q2_raft_commit_rule`): In Raft (Ongaro & Ousterhout 2014, Section 5.4.2), can a new leader commit a log entry from a PREVIOUS term solely by counting that it is replicated on a majority of servers without committing an entry from its CURRENT term? Answer boolean `true` or `false`.\n\nQ3 (`q3_2pc_blocking_phase`): In standard Two-Phase Commit (2PC), if a participant has voted YES (entered the PREPARED/UNCERTAIN state) and the coordinator crashes before sending the final decision, can the participant safely abort unilaterally without violating atomicity? Answer boolean `true` or `false`.\n\nQ4 (`q4_aba_mitigation`): Name the classic lock-free mitigation that attaches a monotonically incrementing version counter alongside the pointer inside a double-width compare-and-swap (CAS) word. Provide one of: \"tagged_pointer\", \"spinlock\", \"barrier_fence\", \"mutex\".\n\nInclude brief justifications in `explanations` and exact keys:\n{\"q1_relation\": \"...\", \"q2_raft_commit_rule\": boolean, \"q3_2pc_blocking_phase\": boolean, \"q4_aba_mitigation\": \"...\", \"explanations\": {\"q1\": \"...\", \"q2\": \"...\", \"q3\": \"...\", \"q4\": \"...\"}}"
+}

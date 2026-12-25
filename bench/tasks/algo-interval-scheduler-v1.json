@@ -1,0 +1,9 @@
+{
+  "id": "algo-interval-scheduler-v1",
+  "version": "1.0.0",
+  "title": "Weighted Interval Scheduling with Lexicographic Tie-Breaking",
+  "taskClass": "algorithmic_coding",
+  "deliverable": "code_module",
+  "expectedFile": "solution.mjs",
+  "prompt": "Implement an ES module exporting `scheduleIntervals(intervals)` in `solution.mjs`.\n\nEach input element is `{ id: string, start: number, end: number, weight: number }`.\nRules:\n1. Ignore invalid intervals where `end < start` or `weight <= 0` or any numeric field is not finite.\n2. Two intervals A and B are compatible (non-overlapping) iff `A.end <= B.start` or `B.end <= A.start` (touching endpoints ARE allowed; zero-length intervals where `start === end` are compatible with any interval ending at `<= start` or starting at `>= end`, and multiple zero-length intervals at the same point ARE mutually compatible with each other).\n3. Return `{ totalWeight: number, selectedIds: string[] }` maximizing `totalWeight`.\n4. Tie-breaking when multiple subsets achieve the exact same maximum `totalWeight`: prefer FEWER selected intervals; if still tied, prefer the lexicographically smallest sorted `selectedIds` array (comparing element by element using standard string `<` comparison).\n5. `selectedIds` in the returned object MUST be sorted lexicographically ascending.\n6. Must run in O(n log n) time and handle n = 20,000 intervals in well under 1 second.\n\nReturn ONLY a JSON object of the form:\n{\"summary\": \"...\", \"files\": [{\"path\": \"solution.mjs\", \"content\": \"...\"}]}"
+}

@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="340" viewBox="0 0 820 340" role="img" aria-label="Conclave Benchmark Results">
+  <rect width="820" height="340" rx="8" fill="#0b0d10" stroke="#232b37" stroke-width="1"/>
+  <text x="20" y="28" fill="#edf2f7" font-family="IBM Plex Sans, system-ui, sans-serif" font-size="15" font-weight="600">Conclave Side-by-Side Benchmark — 2026-12-25-live</text>
+  <text x="20" y="46" fill="#9aa6b8" font-family="JetBrains Mono, monospace" font-size="11">PROVENANCE: LIVE · n=4 tasks · radar=radar-2026-12-25T02-15-24-584Z</text>
+  <line x1="256" y1="64" x2="256" y2="292" stroke="#1f2733" stroke-width="1"/>
+  <text x="256" y="58" text-anchor="middle" fill="#6f7c8f" font-family="JetBrains Mono, monospace" font-size="10">0%</text>
+  <line x1="346" y1="64" x2="346" y2="292" stroke="#1f2733" stroke-width="1"/>
+  <text x="346" y="58" text-anchor="middle" fill="#6f7c8f" font-family="JetBrains Mono, monospace" font-size="10">25%</text>
+  <line x1="436" y1="64" x2="436" y2="292" stroke="#1f2733" stroke-width="1"/>
+  <text x="436" y="58" text-anchor="middle" fill="#6f7c8f" font-family="JetBrains Mono, monospace" font-size="10">50%</text>
+  <line x1="526" y1="64" x2="526" y2="292" stroke="#1f2733" stroke-width="1"/>
+  <text x="526" y="58" text-anchor="middle" fill="#6f7c8f" font-family="JetBrains Mono, monospace" font-size="10">75%</text>
+  <line x1="616" y1="64" x2="616" y2="292" stroke="#1f2733" stroke-width="1"/>
+  <text x="616" y="58" text-anchor="middle" fill="#6f7c8f" font-family="JetBrains Mono, monospace" font-size="10">100%</text>
+  
+  <g transform="translate(0, 76)">
+    <text x="20" y="18" fill="#cbd5e1" font-family="IBM Plex Sans, system-ui, sans-serif" font-size="13" font-weight="500">B1: Single Strongest (1-shot)</text>
+    <text x="20" y="34" fill="#6f7c8f" font-family="JetBrains Mono, monospace" font-size="10.5">b1_strongest · 1.0 calls/task</text>
+    <rect x="256" y="8" width="360" height="14" rx="3" fill="#161b23" stroke="#232b37" stroke-width="1"/>
+    <rect x="256" y="8" width="338" height="14" rx="3" fill="#64748b" opacity="0.7"/>
+    <!-- Wilson 95% CI whisker for Pass Rate -->
+    <line x1="364" y1="31" x2="600" y2="31" stroke="#94a3b8" stroke-width="1.5"/>
+    <line x1="364" y1="27" x2="364" y2="35" stroke="#94a3b8" stroke-width="1.5"/>
+    <line x1="600" y1="27" x2="600" y2="35" stroke="#94a3b8" stroke-width="1.5"/>
+    <circle cx="526" cy="31" r="3.5" fill="#cbd5e1"/>
+    <text x="634" y="19" fill="#edf2f7" font-family="JetBrains Mono, monospace" font-size="12" font-weight="600">score 93.8 · pass 3/4</text>
+    <text x="634" y="35" fill="#9aa6b8" font-family="JetBrains Mono, monospace" font-size="10.5">CI [30–95%] · 54.1s</text>
+  </g>
+
+  <g transform="translate(0, 130)">
+    <text x="20" y="18" fill="#cbd5e1" font-family="IBM Plex Sans, system-ui, sans-serif" font-size="13" font-weight="500">B2: Alt-Lab Frontier (1-shot)</text>
+    <text x="20" y="34" fill="#6f7c8f" font-family="JetBrains Mono, monospace" font-size="10.5">b2_alt_frontier · 1.0 calls/task</text>
+    <rect x="256" y="8" width="360" height="14" rx="3" fill="#161b23" stroke="#232b37" stroke-width="1"/>
+    <rect x="256" y="8" width="360" height="14" rx="3" fill="#64748b" opacity="0.7"/>
+    <!-- Wilson 95% CI whisker for Pass Rate -->
+    <line x1="440" y1="31" x2="616" y2="31" stroke="#94a3b8" stroke-width="1.5"/>
+    <line x1="440" y1="27" x2="440" y2="35" stroke="#94a3b8" stroke-width="1.5"/>
+    <line x1="616" y1="27" x2="616" y2="35" stroke="#94a3b8" stroke-width="1.5"/>
+    <circle cx="616" cy="31" r="3.5" fill="#cbd5e1"/>
+    <text x="634" y="19" fill="#edf2f7" font-family="JetBrains Mono, monospace" font-size="12" font-weight="600">score 100.0 · pass 4/4</text>
+    <text x="634" y="35" fill="#9aa6b8" font-family="JetBrains Mono, monospace" font-size="10.5">CI [51–100%] · 60.7s</text>
+  </g>
+
+  <g transform="translate(0, 184)">
+    <text x="20" y="18" fill="#cbd5e1" font-family="IBM Plex Sans, system-ui, sans-serif" font-size="13" font-weight="500">B3: Matched Self-Refine (Single Lab)</text>
+    <text x="20" y="34" fill="#6f7c8f" font-family="JetBrains Mono, monospace" font-size="10.5">b3_self_refine · 2.0 calls/task</text>
+    <rect x="256" y="8" width="360" height="14" rx="3" fill="#161b23" stroke="#232b37" stroke-width="1"/>
+    <rect x="256" y="8" width="360" height="14" rx="3" fill="#64748b" opacity="0.7"/>
+    <!-- Wilson 95% CI whisker for Pass Rate -->
+    <line x1="440" y1="31" x2="616" y2="31" stroke="#94a3b8" stroke-width="1.5"/>
+    <line x1="440" y1="27" x2="440" y2="35" stroke="#94a3b8" stroke-width="1.5"/>
+    <line x1="616" y1="27" x2="616" y2="35" stroke="#94a3b8" stroke-width="1.5"/>
+    <circle cx="616" cy="31" r="3.5" fill="#cbd5e1"/>
+    <text x="634" y="19" fill="#edf2f7" font-family="JetBrains Mono, monospace" font-size="12" font-weight="600">score 100.0 · pass 4/4</text>
+    <text x="634" y="35" fill="#9aa6b8" font-family="JetBrains Mono, monospace" font-size="10.5">CI [51–100%] · 106.1s</text>
+  </g>
+
+  <g transform="translate(0, 238)">
+    <text x="20" y="18" fill="#edf2f7" font-family="IBM Plex Sans, system-ui, sans-serif" font-size="13" font-weight="600">Conclave Team (Cross-Lab + Verify)</text>
+    <text x="20" y="34" fill="#6f7c8f" font-family="JetBrains Mono, monospace" font-size="10.5">conclave_team · 2.8 calls/task</text>
+    <rect x="256" y="8" width="360" height="14" rx="3" fill="#161b23" stroke="#232b37" stroke-width="1"/>
+    <rect x="256" y="8" width="360" height="14" rx="3" fill="#38bdf8" opacity="0.95"/>
+    <!-- Wilson 95% CI whisker for Pass Rate -->
+    <line x1="440" y1="31" x2="616" y2="31" stroke="#94a3b8" stroke-width="1.5"/>
+    <line x1="440" y1="27" x2="440" y2="35" stroke="#94a3b8" stroke-width="1.5"/>
+    <line x1="616" y1="27" x2="616" y2="35" stroke="#94a3b8" stroke-width="1.5"/>
+    <circle cx="616" cy="31" r="3.5" fill="#38bdf8"/>
+    <text x="634" y="19" fill="#edf2f7" font-family="JetBrains Mono, monospace" font-size="12" font-weight="600">score 100.0 · pass 4/4</text>
+    <text x="634" y="35" fill="#9aa6b8" font-family="JetBrains Mono, monospace" font-size="10.5">CI [51–100%] · 120.2s</text>
+  </g>
+  <text x="20" y="324" fill="#6f7c8f" font-family="JetBrains Mono, monospace" font-size="10.5">Top bar: mean objective score (0–100) · Lower whisker: pass rate with Wilson 95% CI · Generated from canonical manifest.json</text>
+</svg>

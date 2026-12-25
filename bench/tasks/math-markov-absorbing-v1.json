@@ -1,0 +1,8 @@
+{
+  "id": "math-markov-absorbing-v1",
+  "version": "1.0.0",
+  "title": "Absorbing Markov Chain Fundamental Matrix & Absorption Probabilities",
+  "taskClass": "quantitative_reasoning",
+  "deliverable": "structured_math",
+  "prompt": "Consider a discrete-time Markov chain with 5 states: three transient states {T1, T2, T3} and two absorbing states {A, B}.\n\nTransition probabilities from the transient states:\n- From T1: goes to T2 with probability 1/2, to A with probability 1/4, to B with probability 1/4.\n- From T2: goes to T1 with probability 1/4, to T3 with probability 1/2, to A with probability 1/4.\n- From T3: goes to T2 with probability 1/2, to A with probability 1/2.\n\nCompute exact values (and decimal approximations accurate to at least 6 decimal places):\n1. `expectedStepsFromT1`: Expected number of steps until absorption starting from T1.\n2. `expectedStepsFromT2`: Expected number of steps until absorption starting from T2.\n3. `expectedStepsFromT3`: Expected number of steps until absorption starting from T3.\n4. `probAbsorbAFromT1`: Probability of ultimately being absorbed into state A starting from T1.\n5. `probAbsorbBFromT1`: Probability of ultimately being absorbed into state B starting from T1.\n6. `expectedVisitsToT2FromT1`: Entry N[T1, T2] of the fundamental matrix N = (I - Q)^{-1}.\n\nShow your derivation briefly, and include a final JSON object (either as the entire response or inside a ```json block) with exact numeric fields:\n{\"expectedStepsFromT1\": number, \"expectedStepsFromT2\": number, \"expectedStepsFromT3\": number, \"probAbsorbAFromT1\": number, \"probAbsorbBFromT1\": number, \"expectedVisitsToT2FromT1\": number}"
+}

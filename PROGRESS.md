@@ -1,23 +1,25 @@
 # Conclave Progress Checkpoint
 
-- **Current Phase:** Phases 5 & 6 Complete — Stdio MCP Server (`@conclave/mcp`), Full CLI + Hardened Localhost SSE Server (`@conclave/cli`), and React 19 Instrument-Panel Dashboard (`@conclave/web`) built & verified; moving to Phase 7 (Pre-Registered Benchmark Suite & Paired Live Pilot)
-- **Last Pushed SHA:** `dbc1545` (pushing Milestone 4 next)
+- **Current Phase:** Phase 7 Complete — Pre-Registered Benchmark Suite & Live 4-Task Paired Pilot (`16/16` live arms across OpenAI `codex-cli`, Google DeepMind `agy-cli`, and Anthropic `claude-cli`); moving to Phase 8 (Dashboard Media Capture, Demo GIF, Social Preview, Flagship `README.md`, and Final Verification Gates)
+- **Last Pushed SHA:** `22625e3` (pushing Milestone 5 next)
 - **Live-Check Status:**
-  - **Radar:** 5 live sources verified (`epoch`, `livebench`, `openrouter`, `swebench`, `openlm` — 644 canonical deduplicated observations, 489 OpenRouter discovery entries, 125 model profiles).
+  - **Radar:** 5 live sources verified (`epoch`, `livebench`, `openrouter`, `swebench`, `openlm` — 644 canonical deduplicated observations, 489 OpenRouter discovery entries, 125 model profiles; pinned snapshot `radar-2026-12-25T02-15-24-584Z`).
   - **Sandbox (`bwrap 0.13.1`):** All 5 empirical containment probes passed (`workspace_write`, `host_write_blocked`, `host_tmp_canary_blocked`, `host_home_credentials_blocked`, `network_isolated`).
-  - **Bounded 1-Call Preflight Adapter Smoke:**
-    - `codex-cli` (`gpt-6.3-astra`, low): **PASSED** (`"OK"`, 11.2s, 13,044 tokens)
-    - `agy-cli` (`gemini-4-neon-low`, low, `agy:gemini` pool): **PASSED** (`"OK"`, 16.2s, 13,003 tokens)
-    - `claude-cli` (`sonnet`, low): **Verified 429 cooldown path** (`rate_limit_error`, parsed `resets 5:20am (Europe/Tallinn)` → `2026-12-25T03:20:00.000Z`, persisted cooldown in ledger)
-    - `openrouter-api` / `openai-compat-api`: cleanly `disabled` by default.
-  - **Real Browser Verifier (Nix Chromium 159 + Playwright + axe-core):** Verified end-to-end storefront functional flow, 0 console/page errors, 0 serious/critical WCAG violations (40 rules passed), and 0px horizontal overflow at `390×844` mobile viewport.
+  - **Live Paired Benchmark Pilot (`bench/results/2026-12-25-live/`, `n = 4`, strictly `LIVE` provenance):**
+    - `B1: Single Strongest (1-shot, gpt-6-astra)`: **3/4** (`75.0%`, Wilson 95% CI `[30–95%]`), mean score `93.8`, `1.0` calls, `54.1s` (failed `web-ecommerce-storefront-v1` on a real `axe-core` `label-content-name-mismatch` WCAG violation).
+    - `B2: Alt-Lab Frontier (1-shot, gemini-helium-high)`: **4/4** (`100.0%`, Wilson 95% CI `[51–100%]`), mean score `100.0`, `1.0` calls, `60.7s`.
+    - `B3: Matched Self-Refine (gpt-6-astra × 2)`: **4/4** (`100.0%`, Wilson 95% CI `[51–100%]`), mean score `100.0`, `2.0` calls, `106.1s` (`323.4s` on storefront).
+    - `Conclave Team (Cross-Lab + Verify)`: **4/4** (`100.0%`, Wilson 95% CI `[51–100%]`), mean score `100.0`, `2.8` calls, `120.2s` (`178.8s` on storefront; dynamically routed across all 3 frontier labs: OpenAI `codex-cli`, Google DeepMind `agy-cli`, and Anthropic `claude-cli` after its persisted 5h cooldown cleared at `03:20Z`).
+    - Paired outcomes vs baselines: `1 win / 3 ties / 0 losses` (`+6.3 pts`) vs B1; `0 / 4 / 0` ties vs B2 and B3 (`n = 4` pilot ceiling effect documented transparently).
 - **Consumed Call Budget (Nightly Ceilings: 30 Claude / 30 Codex / 80 agy):**
-  - Claude: `1 / 30` (cooldown active until `2026-12-25T03:20:00.000Z`)
-  - Codex: `1 / 30`
-  - Agy: `1 / 80` (`agy:3p` pool blocked at 0% until `2026-12-25T06:12:29Z`; `agy:gemini` healthy)
+  - Claude (`claude-cli`): `3 / 30`
+  - Codex (`codex-cli`): `26 / 30`
+  - Agy (`agy-cli`): `13 / 80` (`agy:gemini` 5h remained at `21%`, strictly above the `15%` safety floor; `agy:3p` remained safely blocked at `0%`)
 - **Finished Evidence:**
-  - `@conclave/mcp`: stdio MCP server with 5 tools (`conclave_route`, `conclave_radar`, `conclave_models`, `conclave_status`, opt-in `conclave_run`) + full SDK client round-trip test.
-  - `@conclave/cli`: full CLI (`radar`, `models`, `doctor`, `serve`, `mcp`, `runs`, `bench`, prompt routing & runs) + hardened `127.0.0.1` HTTP/SSE server (Host/Origin validation, launch token auth, path-traversal protection).
-  - `@conclave/web`: React 19 + Vite instrument-panel dashboard (`Run`, `Radar`, `Bench`, `History`) with interactive SVG DAG, evidence inspector, SSE streaming, zero-call event replay, and self-hosted OFL fonts.
+  - `bench/tasks/`: 7 immutable pre-registered benchmark tasks spanning algorithms, debugging, Markov math, concurrency exams, citation-grounded research, RFC writing, and Playwright+axe web storefront building.
+  - `bench/harness/`: isolated grading harnesses (`bwrap` hidden tests, analytical Markov recomputation, citation/contradiction grounding audit, real Playwright + `axe-core`), Wilson 95% CIs, seeded paired bootstrap, incremental `--resume` / `--arm` checkpointing, automatic fallback rerouting, and deterministic `manifest.json`/`report.md`/`summary.svg` generation.
+  - `bench/results/2026-12-25-live/{manifest.json,report.md,summary.svg}`: complete live paired pilot artifacts.
+  - `packages/cli` & `packages/web`: polished deterministic local verifier stage display (`LOCAL VERIFIER (deterministic, 0 model calls)`).
+  - Offline verification: `30/30` Vitest tests passed (`CONCLAVE_OFFLINE_ONLY=1`), `0` ESLint errors, `0` secret-scan findings.
 - **Known Failures:** None.
-- **Exact Next Step:** Build Phase 7 pre-registered benchmark tasks (`bench/tasks/`), isolated grading harness (`bench/harness/`), run quota-priced paired live pilot + deterministic JSON/Markdown/SVG report generation.
+- **Exact Next Step:** Capture & visually inspect dashboard screenshots (`docs/media/*.png`), compact `docs/media/demo.gif`, and `1280×640` `docs/media/social-preview.png`; author flagship `README.md`; run 10 dry-run route audit, clean-clone quickstart gate, full git history secret scan, and GitHub Actions CI green check.

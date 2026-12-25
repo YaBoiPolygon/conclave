@@ -19,7 +19,8 @@
     "test:watch": "vitest",
     "lint": "eslint --no-error-on-unmatched-pattern packages/*/src packages/*/test scripts bench",
     "secret-scan": "node scripts/secret-scan.mjs",
-    "conclave": "node packages/cli/dist/bin.js"
+    "conclave": "node packages/cli/dist/bin.js",
+    "bench": "tsx bench/harness/runner.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",

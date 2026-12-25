@@ -533,9 +533,13 @@ export async function runCli(argv: string[], ioInput: Partial<CliIo> = {}): Prom
     io.stdout(`  Task class: ${intake.taskClass} | Depth: ${depth} | Radar: ${radar.snapshotId}${radar.synthetic ? ' (synthetic)' : ''}\n\n`);
     for (const s of routed) {
       const sel = s.routeDecision?.selected;
-      io.stdout(
-        `  [${pad(s.id, 10)}] ${pad(s.role, 12)} -> ${sel ? `${sel.displayName} (${sel.lab}, ${sel.route}, score=${sel.weightedScore.toFixed(1)} ±${sel.uncertainty.toFixed(1)})` : 'UNAVAILABLE'}\n`,
-      );
+      const target =
+        s.role === 'verifier' && !sel
+          ? 'LOCAL VERIFIER (deterministic, 0 model calls)'
+          : sel
+            ? `${sel.displayName} (${sel.lab}, ${sel.route}, score=${sel.weightedScore.toFixed(1)} ±${sel.uncertainty.toFixed(1)})`
+            : 'UNAVAILABLE';
+      io.stdout(`  [${pad(s.id, 10)}] ${pad(s.role, 12)} -> ${target}\n`);
       if (s.routeDecision?.diversityNote) {
         io.stdout(`      diversity: ${s.routeDecision.diversityNote}\n`);
       }

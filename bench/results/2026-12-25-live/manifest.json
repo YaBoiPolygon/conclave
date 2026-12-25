@@ -1,0 +1,373 @@
+{
+  "schemaVersion": "1.0.0",
+  "suiteId": "2026-12-25-live",
+  "createdAt": "2026-12-25T03:30:47.579Z",
+  "gitSha": "22625e3",
+  "provenance": "live",
+  "radarSnapshotId": "radar-2026-12-25T02-15-24-584Z",
+  "taskHashes": {
+    "bugfix-lru-ttl-v1": "sha256:6461a6443fd46086",
+    "math-markov-absorbing-v1": "sha256:60e3061ee4651b2c",
+    "research-corpus-synthesis-v1": "sha256:cf2e64e418936ea4",
+    "web-ecommerce-storefront-v1": "sha256:2eb502a40fc72d2d"
+  },
+  "notes": [
+    "Executed in strictly isolated LIVE provenance (never mixed with replay or synthetic results).",
+    "Grading harnesses (hidden bwrap unit tests, exact Markov recomputation, citation grounding audit, Playwright + axe-core) execute completely outside model-visible workspaces.",
+    "Reachable live adapters at run time: claude-cli (Anthropic), codex-cli (OpenAI), agy-cli (Google DeepMind).",
+    "Pilot sample size n=4; Wilson 95% CIs and paired bootstrap intervals are reported transparently alongside exact wins/ties/losses.",
+    "Total calls recorded in quota ledger delta: {\"codex-cli\":26,\"claude-cli\":3,\"agy-cli\":13} (nightly ceilings: claude=30, codex=30, agy=80)."
+  ],
+  "systems": [
+    {
+      "systemId": "b1_strongest",
+      "label": "B1: Single Strongest (1-shot)",
+      "tasksRun": 4,
+      "tasksPassed": 3,
+      "passRate": 0.75,
+      "wilsonLow": 0.3006,
+      "wilsonHigh": 0.9544,
+      "meanScore": 0.9375,
+      "meanCalls": 1,
+      "meanTokens": 16882,
+      "meanWallMs": 54122,
+      "totalCalls": 4
+    },
+    {
+      "systemId": "b2_alt_frontier",
+      "label": "B2: Alt-Lab Frontier (1-shot)",
+      "tasksRun": 4,
+      "tasksPassed": 4,
+      "passRate": 1,
+      "wilsonLow": 0.5101,
+      "wilsonHigh": 1,
+      "meanScore": 1,
+      "meanCalls": 1,
+      "meanTokens": 44485,
+      "meanWallMs": 60666,
+      "totalCalls": 4
+    },
+    {
+      "systemId": "b3_self_refine",
+      "label": "B3: Matched Self-Refine (Single Lab)",
+      "tasksRun": 4,
+      "tasksPassed": 4,
+      "passRate": 1,
+      "wilsonLow": 0.5101,
+      "wilsonHigh": 1,
+      "meanScore": 1,
+      "meanCalls": 2,
+      "meanTokens": 35085,
+      "meanWallMs": 106084,
+      "totalCalls": 8
+    },
+    {
+      "systemId": "conclave_team",
+      "label": "Conclave Team (Cross-Lab + Verify)",
+      "tasksRun": 4,
+      "tasksPassed": 4,
+      "passRate": 1,
+      "wilsonLow": 0.5101,
+      "wilsonHigh": 1,
+      "meanScore": 1,
+      "meanCalls": 2.75,
+      "meanTokens": 52106,
+      "meanWallMs": 120180,
+      "totalCalls": 11
+    }
+  ],
+  "pairwiseVsTeam": [
+    {
+      "baselineId": "b1_strongest",
+      "teamWins": 1,
+      "ties": 3,
+      "teamLosses": 0,
+      "meanDelta": 0.0625,
+      "ciLow": 0,
+      "ciHigh": 0.1875,
+      "smallSampleNote": "Pilot sample size n=4 (<8); bootstrap CI is directional only, not definitive significance."
+    },
+    {
+      "baselineId": "b2_alt_frontier",
+      "teamWins": 0,
+      "ties": 4,
+      "teamLosses": 0,
+      "meanDelta": 0,
+      "ciLow": 0,
+      "ciHigh": 0,
+      "smallSampleNote": "Pilot sample size n=4 (<8); bootstrap CI is directional only, not definitive significance."
+    },
+    {
+      "baselineId": "b3_self_refine",
+      "teamWins": 0,
+      "ties": 4,
+      "teamLosses": 0,
+      "meanDelta": 0,
+      "ciLow": 0,
+      "ciHigh": 0,
+      "smallSampleNote": "Pilot sample size n=4 (<8); bootstrap CI is directional only, not definitive significance."
+    }
+  ],
+  "results": [
+    {
+      "taskId": "bugfix-lru-ttl-v1",
+      "title": "Fix LRU-TTL Cache Eviction, Refresh & Clock Edge Bugs",
+      "taskClass": "debugging",
+      "systemId": "b1_strongest",
+      "provenance": "live",
+      "passed": true,
+      "score": 1,
+      "callsUsed": 1,
+      "totalTokens": 15463,
+      "wallMs": 23222,
+      "modelsUsed": [
+        "gpt-6-astra"
+      ],
+      "summary": "Hidden bwrap tests: 6/6 passed"
+    },
+    {
+      "taskId": "bugfix-lru-ttl-v1",
+      "title": "Fix LRU-TTL Cache Eviction, Refresh & Clock Edge Bugs",
+      "taskClass": "debugging",
+      "systemId": "b2_alt_frontier",
+      "provenance": "live",
+      "passed": true,
+      "score": 1,
+      "callsUsed": 1,
+      "totalTokens": 46944,
+      "wallMs": 47523,
+      "modelsUsed": [
+        "gemini-helium-high"
+      ],
+      "summary": "Hidden bwrap tests: 6/6 passed"
+    },
+    {
+      "taskId": "bugfix-lru-ttl-v1",
+      "title": "Fix LRU-TTL Cache Eviction, Refresh & Clock Edge Bugs",
+      "taskClass": "debugging",
+      "systemId": "b3_self_refine",
+      "provenance": "live",
+      "passed": true,
+      "score": 1,
+      "callsUsed": 2,
+      "totalTokens": 31257,
+      "wallMs": 42334,
+      "modelsUsed": [
+        "gpt-6-astra"
+      ],
+      "summary": "Hidden bwrap tests: 6/6 passed"
+    },
+    {
+      "taskId": "bugfix-lru-ttl-v1",
+      "title": "Fix LRU-TTL Cache Eviction, Refresh & Clock Edge Bugs",
+      "taskClass": "debugging",
+      "systemId": "conclave_team",
+      "provenance": "live",
+      "passed": true,
+      "score": 1,
+      "callsUsed": 3,
+      "totalTokens": 67453,
+      "wallMs": 207841,
+      "modelsUsed": [
+        "gpt-6.3-astra",
+        "gemini-4-neon-xhigh"
+      ],
+      "summary": "Hidden bwrap tests: 6/6 passed"
+    },
+    {
+      "taskId": "math-markov-absorbing-v1",
+      "title": "Absorbing Markov Chain Fundamental Matrix & Absorption Probabilities",
+      "taskClass": "quantitative_reasoning",
+      "systemId": "b1_strongest",
+      "provenance": "live",
+      "passed": true,
+      "score": 1,
+      "callsUsed": 1,
+      "totalTokens": 14932,
+      "wallMs": 15846,
+      "modelsUsed": [
+        "gpt-6-astra"
+      ],
+      "summary": "Exact recomputation verified: 6/6 Markov quantities match within 1e-4"
+    },
+    {
+      "taskId": "math-markov-absorbing-v1",
+      "title": "Absorbing Markov Chain Fundamental Matrix & Absorption Probabilities",
+      "taskClass": "quantitative_reasoning",
+      "systemId": "b2_alt_frontier",
+      "provenance": "live",
+      "passed": true,
+      "score": 1,
+      "callsUsed": 1,
+      "totalTokens": 17369,
+      "wallMs": 18811,
+      "modelsUsed": [
+        "gemini-helium-high"
+      ],
+      "summary": "Exact recomputation verified: 6/6 Markov quantities match within 1e-4"
+    },
+    {
+      "taskId": "math-markov-absorbing-v1",
+      "title": "Absorbing Markov Chain Fundamental Matrix & Absorption Probabilities",
+      "taskClass": "quantitative_reasoning",
+      "systemId": "b3_self_refine",
+      "provenance": "live",
+      "passed": true,
+      "score": 1,
+      "callsUsed": 2,
+      "totalTokens": 30570,
+      "wallMs": 34178,
+      "modelsUsed": [
+        "gpt-6-astra"
+      ],
+      "summary": "Exact recomputation verified: 6/6 Markov quantities match within 1e-4"
+    },
+    {
+      "taskId": "math-markov-absorbing-v1",
+      "title": "Absorbing Markov Chain Fundamental Matrix & Absorption Probabilities",
+      "taskClass": "quantitative_reasoning",
+      "systemId": "conclave_team",
+      "provenance": "live",
+      "passed": true,
+      "score": 1,
+      "callsUsed": 2,
+      "totalTokens": 34485,
+      "wallMs": 42270,
+      "modelsUsed": [
+        "gemini-4-neon-xhigh",
+        "gpt-6-astra"
+      ],
+      "summary": "Exact recomputation verified: 6/6 Markov quantities match within 1e-4"
+    },
+    {
+      "taskId": "research-corpus-synthesis-v1",
+      "title": "Grounded Fixed-Corpus Synthesis with Contradiction & Citation Audit",
+      "taskClass": "research",
+      "systemId": "b1_strongest",
+      "provenance": "live",
+      "passed": true,
+      "score": 1,
+      "callsUsed": 1,
+      "totalTokens": 14927,
+      "wallMs": 13727,
+      "modelsUsed": [
+        "gpt-6-astra"
+      ],
+      "summary": "7/7 grounding, citation, and contradiction checks passed (177 words)"
+    },
+    {
+      "taskId": "research-corpus-synthesis-v1",
+      "title": "Grounded Fixed-Corpus Synthesis with Contradiction & Citation Audit",
+      "taskClass": "research",
+      "systemId": "b2_alt_frontier",
+      "provenance": "live",
+      "passed": true,
+      "score": 1,
+      "callsUsed": 1,
+      "totalTokens": 19212,
+      "wallMs": 24936,
+      "modelsUsed": [
+        "gemini-helium-high"
+      ],
+      "summary": "7/7 grounding, citation, and contradiction checks passed (268 words)"
+    },
+    {
+      "taskId": "research-corpus-synthesis-v1",
+      "title": "Grounded Fixed-Corpus Synthesis with Contradiction & Citation Audit",
+      "taskClass": "research",
+      "systemId": "b3_self_refine",
+      "provenance": "live",
+      "passed": true,
+      "score": 1,
+      "callsUsed": 2,
+      "totalTokens": 30012,
+      "wallMs": 24454,
+      "modelsUsed": [
+        "gpt-6-astra"
+      ],
+      "summary": "7/7 grounding, citation, and contradiction checks passed (186 words)"
+    },
+    {
+      "taskId": "research-corpus-synthesis-v1",
+      "title": "Grounded Fixed-Corpus Synthesis with Contradiction & Citation Audit",
+      "taskClass": "research",
+      "systemId": "conclave_team",
+      "provenance": "live",
+      "passed": true,
+      "score": 1,
+      "callsUsed": 3,
+      "totalTokens": 51210,
+      "wallMs": 51815,
+      "modelsUsed": [
+        "gemini-helium-high",
+        "gpt-6.3-astra"
+      ],
+      "summary": "7/7 grounding, citation, and contradiction checks passed (244 words)"
+    },
+    {
+      "taskId": "web-ecommerce-storefront-v1",
+      "title": "Accessible Specialty Coffee E-Commerce Storefront (Playwright + axe-core)",
+      "taskClass": "app_building",
+      "systemId": "b1_strongest",
+      "provenance": "live",
+      "passed": false,
+      "score": 0.75,
+      "callsUsed": 1,
+      "totalTokens": 22205,
+      "wallMs": 163691,
+      "modelsUsed": [
+        "gpt-6-astra"
+      ],
+      "summary": "3/4 checks passed (axe-accessibility: 1 serious/critical axe violation(s): label-content-name-mismatch (Elements must have their visible text as part of their accessible name))"
+    },
+    {
+      "taskId": "web-ecommerce-storefront-v1",
+      "title": "Accessible Specialty Coffee E-Commerce Storefront (Playwright + axe-core)",
+      "taskClass": "app_building",
+      "systemId": "b2_alt_frontier",
+      "provenance": "live",
+      "passed": true,
+      "score": 1,
+      "callsUsed": 1,
+      "totalTokens": 94416,
+      "wallMs": 151395,
+      "modelsUsed": [
+        "gemini-helium-high"
+      ],
+      "summary": "Playwright + axe-core verified: 4/4 checks passed"
+    },
+    {
+      "taskId": "web-ecommerce-storefront-v1",
+      "title": "Accessible Specialty Coffee E-Commerce Storefront (Playwright + axe-core)",
+      "taskClass": "app_building",
+      "systemId": "b3_self_refine",
+      "provenance": "live",
+      "passed": true,
+      "score": 1,
+      "callsUsed": 2,
+      "totalTokens": 48501,
+      "wallMs": 323369,
+      "modelsUsed": [
+        "gpt-6-astra"
+      ],
+      "summary": "Playwright + axe-core verified: 4/4 checks passed"
+    },
+    {
+      "taskId": "web-ecommerce-storefront-v1",
+      "title": "Accessible Specialty Coffee E-Commerce Storefront (Playwright + axe-core)",
+      "taskClass": "app_building",
+      "systemId": "conclave_team",
+      "provenance": "live",
+      "passed": true,
+      "score": 1,
+      "callsUsed": 3,
+      "totalTokens": 55277,
+      "wallMs": 178792,
+      "modelsUsed": [
+        "claude-sonnet-5-6",
+        "gemini-helium-high"
+      ],
+      "summary": "Playwright + axe-core verified: 4/4 checks passed"
+    }
+  ]
+}

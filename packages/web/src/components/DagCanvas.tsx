@@ -179,9 +179,14 @@ export function DagCanvas({ stages, selectedStageId, onSelectStage }: DagCanvasP
         {Array.from(positioned.values()).map(({ stage, x, y }) => {
           const selected = stage.id === selectedStageId;
           const picked = stage.routeDecision?.selected;
+          const isLocalVerifier = stage.role === 'verifier' && !picked;
           const dotCol = statusColor(stage.status);
-          const lCol = labAccent(picked?.lab);
-          const scoreLabel = picked ? `${picked.weightedScore.toFixed(1)} ±${picked.uncertainty.toFixed(1)}` : 'unrouted';
+          const lCol = isLocalVerifier ? '#38bdf8' : labAccent(picked?.lab);
+          const scoreLabel = picked
+            ? `${picked.weightedScore.toFixed(1)} ±${picked.uncertainty.toFixed(1)}`
+            : isLocalVerifier
+              ? 'deterministic · 0 calls'
+              : 'unrouted';
 
           return (
             <g
@@ -190,7 +195,7 @@ export function DagCanvas({ stages, selectedStageId, onSelectStage }: DagCanvasP
               transform={`translate(${x}, ${y})`}
               role="button"
               tabIndex={0}
-              aria-label={`Stage ${stage.title}, status ${stage.status}, model ${picked?.displayName ?? 'none'}`}
+              aria-label={`Stage ${stage.title}, status ${stage.status}, model ${picked?.displayName ?? (isLocalVerifier ? 'local verifier' : 'none')}`}
               aria-pressed={selected}
               onClick={() => onSelectStage(stage.id)}
               onKeyDown={(e) => {
@@ -210,7 +215,7 @@ export function DagCanvas({ stages, selectedStageId, onSelectStage }: DagCanvasP
                 strokeWidth={selected ? 1.8 : 1.1}
               />
               {/* Top left lab stripe */}
-              <rect x="0" y="0" width="3.5" height={NODE_H} rx="2" fill={picked ? lCol : '#475569'} />
+              <rect x="0" y="0" width="3.5" height={NODE_H} rx="2" fill={picked || isLocalVerifier ? lCol : '#475569'} />
 
               {/* Status dot & role */}
               <circle cx="16" cy="18" r="4" fill={dotCol} />
@@ -227,8 +232,8 @@ export function DagCanvas({ stages, selectedStageId, onSelectStage }: DagCanvasP
               </text>
 
               {/* Selected model */}
-              <text x="14" y="61" fill={picked ? lCol : '#64748b'} fontSize="11" fontFamily="JetBrains Mono, monospace">
-                {truncate(picked ? picked.displayName : 'No eligible model', 24)}
+              <text x="14" y="61" fill={picked || isLocalVerifier ? lCol : '#64748b'} fontSize="11" fontFamily="JetBrains Mono, monospace">
+                {truncate(picked ? picked.displayName : isLocalVerifier ? 'Local Verifier (bwrap/axe)' : 'No eligible model', 26)}
               </text>
 
               {/* Score & duration footer */}
@@ -236,7 +241,7 @@ export function DagCanvas({ stages, selectedStageId, onSelectStage }: DagCanvasP
                 {scoreLabel}
               </text>
               <text x={NODE_W - 10} y="80" textAnchor="end" fill="#6f7c8f" fontSize="10" fontFamily="JetBrains Mono, monospace">
-                {stage.durationMs != null ? `${(stage.durationMs / 1000).toFixed(1)}s` : picked?.lab ?? ''}
+                {stage.durationMs != null ? `${(stage.durationMs / 1000).toFixed(1)}s` : picked?.lab ?? (isLocalVerifier ? 'local' : '')}
               </text>
             </g>
           );

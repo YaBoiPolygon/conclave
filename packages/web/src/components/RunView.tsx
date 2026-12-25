@@ -392,6 +392,18 @@ export function RunView({ activeRun, onRunUpdated, allowLiveRuns, offlineOnly }:
                       </div>
                     </div>
                   </div>
+                ) : selectedStage.role === 'verifier' ? (
+                  <div style={{ background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 5, padding: 10 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <div>
+                        <div style={{ fontWeight: 600 }}>Deterministic Local Verifier</div>
+                        <div className="mono" style={{ fontSize: 11, color: 'var(--muted)' }}>
+                          bwrap sandbox · Playwright Chromium · axe-core WCAG · 0 model calls
+                        </div>
+                      </div>
+                      <span className="pill accent">local</span>
+                    </div>
+                  </div>
                 ) : (
                   <div className="error-banner">No eligible model found for this stage under current constraints.</div>
                 )}
