@@ -314,11 +314,39 @@ function buildBwrapArgs(opts: SandboxExecOptions): string[] {
   }
 
   // Mount minimal read-only host runtime paths that exist
-  for (const sysPath of ['/nix', '/usr', '/bin', '/lib', '/lib64', '/etc', '/run/current-system']) {
-    if (fs.existsSync(sysPath)) {
-      args.push('--ro-bind', sysPath, sysPath);
+  const mounted = new Set<string>();
+  const roBindIfExists = (p: string) => {
+    const resolved = path.resolve(p);
+    if (mounted.has(resolved) || !fs.existsSync(resolved)) return;
+    mounted.add(resolved);
+    args.push('--ro-bind', resolved, resolved);
+  };
+
+  const sysPaths = ['/nix', '/usr', '/bin', '/lib', '/lib64', '/etc', '/run/current-system'];
+  for (const sysPath of sysPaths) {
+    roBindIfExists(sysPath);
+  }
+
+  // If the executable lives outside standard system roots (e.g. GitHub Actions
+  // /opt/hostedtoolcache/node/... or nvm/fnm runtime dirs), mount ONLY its
+  // runtime prefix read-only without exposing $HOME or host credentials.
+  if (path.isAbsolute(opts.command) && fs.existsSync(opts.command)) {
+    const cmdReal = fs.realpathSync(opts.command);
+    const coveredBySys = sysPaths.some((sp) => cmdReal === sp || cmdReal.startsWith(`${sp}/`));
+    if (!coveredBySys) {
+      const binDir = path.dirname(cmdReal);
+      const runtimePrefix = path.basename(binDir) === 'bin' ? path.dirname(binDir) : binDir;
+      if (runtimePrefix !== '/' && runtimePrefix !== os.homedir()) {
+        roBindIfExists(runtimePrefix);
+      } else {
+        roBindIfExists(binDir);
+      }
+      if (opts.command !== cmdReal) {
+        roBindIfExists(path.dirname(opts.command));
+      }
     }
   }
+
   for (const extra of opts.readOnlyMounts ?? []) {
     if (fs.existsSync(extra.host)) {
       args.push('--ro-bind', path.resolve(extra.host), extra.guest);
