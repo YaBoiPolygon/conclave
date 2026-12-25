@@ -1,0 +1,14 @@
+node_modules/
+dist/
+coverage/
+.conclave/
+*.log
+.env
+.env.*
+!.env.example
+.DS_Store
+tmp/
+bench/cassettes/private/
+bench/workspaces/
+packages/web/dist/
+*.tgz

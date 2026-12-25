@@ -1,0 +1,36 @@
+{
+  "name": "conclave-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Live evidence-driven multi-model prompt router and team orchestrator",
+  "author": "Pol TG <YaBoiPolygon@users.noreply.github.com>",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @conclave/core && npm run build -w @conclave/web && npm run build -w @conclave/mcp && npm run build -w @conclave/cli",
+    "typecheck": "npm run typecheck -w @conclave/core && npm run typecheck -w @conclave/web && npm run typecheck -w @conclave/mcp && npm run typecheck -w @conclave/cli",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "eslint --no-error-on-unmatched-pattern packages/*/src packages/*/test scripts bench",
+    "secret-scan": "node scripts/secret-scan.mjs",
+    "conclave": "node packages/cli/dist/bin.js"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.0",
+    "@types/node": "^24.0.0",
+    "eslint": "^9.39.0",
+    "globals": "^16.0.0",
+    "playwright-core": "^1.58.0",
+    "axe-core": "^4.10.3",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0",
+    "typescript-eslint": "^8.45.0",
+    "vitest": "^3.2.0"
+  }
+}
