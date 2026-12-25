@@ -1,7 +1,7 @@
 # Conclave Progress Checkpoint
 
-- **Current Phase:** Phase 3 Complete — Adapters, `bwrap` Containment & Quota Ledger verified live & offline; starting Phase 4 (Team Protocol & Orchestrator)
-- **Last Pushed SHA:** `7af9a63af06cd4392e8245a722f6dfd395100855` (pushing Milestone 2 next)
+- **Current Phase:** Phase 4 Complete — 7-stage DAG Orchestrator, Dynamic Evidence Router & Playwright/axe/bwrap Verifier verified; moving to Phase 5 & 6 (MCP Server, CLI, Localhost SSE Server & Web Dashboard)
+- **Last Pushed SHA:** `5f9ba8c` (pushing Milestone 3 next)
 - **Live-Check Status:**
   - **Radar:** 5 live sources verified (`epoch`, `livebench`, `openrouter`, `swebench`, `openlm` — 644 canonical deduplicated observations, 489 OpenRouter discovery entries, 125 model profiles).
   - **Sandbox (`bwrap 0.13.1`):** All 5 empirical containment probes passed (`workspace_write`, `host_write_blocked`, `host_tmp_canary_blocked`, `host_home_credentials_blocked`, `network_isolated`).
@@ -10,12 +10,13 @@
     - `agy-cli` (`gemini-4-neon-low`, low, `agy:gemini` pool): **PASSED** (`"OK"`, 16.2s, 13,003 tokens)
     - `claude-cli` (`sonnet`, low): **Verified 429 cooldown path** (`rate_limit_error`, parsed `resets 5:20am (Europe/Tallinn)` → `2026-12-25T03:20:00.000Z`, persisted cooldown in ledger)
     - `openrouter-api` / `openai-compat-api`: cleanly `disabled` by default.
+  - **Real Browser Verifier (Nix Chromium 159 + Playwright + axe-core):** Verified end-to-end storefront functional flow, 0 console/page errors, 0 serious/critical WCAG violations (40 rules passed), and 0px horizontal overflow at `390×844` mobile viewport.
 - **Consumed Call Budget (Nightly Ceilings: 30 Claude / 30 Codex / 80 agy):**
   - Claude: `1 / 30` (cooldown active until `2026-12-25T03:20:00.000Z`)
   - Codex: `1 / 30`
   - Agy: `1 / 80` (`agy:3p` pool blocked at 0% until `2026-12-25T06:12:29Z`; `agy:gemini` healthy)
 - **Finished Evidence:**
-  - `quota.ts` (atomic ledger, ceilings, cooldowns, 15% agy floor), `sandbox.ts` (process-group SIGTERM→SIGKILL, `CONCLAVE_DEPTH`, safe file materializer, verified `bwrap` containment), `adapters/{types,claude,codex,agy,remote,mock-replay,registry}.ts`.
-  - 20/20 offline + `bwrap` tests passing under `CONCLAVE_OFFLINE_ONLY=1`.
+  - `packages/core/src/orchestrator/{intake,planner,router,verifier,engine}.ts`
+  - Full offline suite + real `bwrap` + real Playwright/axe tests passing (`CONCLAVE_OFFLINE_ONLY=1`).
 - **Known Failures:** None (Claude 5-hour subscription cooldown until 03:20Z handled cleanly via persisted cooldown & routing exclusion).
-- **Exact Next Step:** Implement Phase 4 (`packages/core/src/orchestrator/*` — Intake, DAG Planner, Dynamic Router, Verifier with Playwright + axe-core + bwrap, and 7-stage Orchestrator with resume/cancellation/repair).
+- **Exact Next Step:** Implement Phase 5 & 6 (`packages/mcp` stdio MCP server, `packages/cli` full CLI + localhost SSE server with Host/Origin/token security, and `packages/web` React 19 instrument-panel dashboard).
