@@ -1,7 +1,7 @@
 # Conclave Progress Checkpoint
 
-- **Current Phase:** Phase 4 Complete — 7-stage DAG Orchestrator, Dynamic Evidence Router & Playwright/axe/bwrap Verifier verified; moving to Phase 5 & 6 (MCP Server, CLI, Localhost SSE Server & Web Dashboard)
-- **Last Pushed SHA:** `5f9ba8c` (pushing Milestone 3 next)
+- **Current Phase:** Phases 5 & 6 Complete — Stdio MCP Server (`@conclave/mcp`), Full CLI + Hardened Localhost SSE Server (`@conclave/cli`), and React 19 Instrument-Panel Dashboard (`@conclave/web`) built & verified; moving to Phase 7 (Pre-Registered Benchmark Suite & Paired Live Pilot)
+- **Last Pushed SHA:** `dbc1545` (pushing Milestone 4 next)
 - **Live-Check Status:**
   - **Radar:** 5 live sources verified (`epoch`, `livebench`, `openrouter`, `swebench`, `openlm` — 644 canonical deduplicated observations, 489 OpenRouter discovery entries, 125 model profiles).
   - **Sandbox (`bwrap 0.13.1`):** All 5 empirical containment probes passed (`workspace_write`, `host_write_blocked`, `host_tmp_canary_blocked`, `host_home_credentials_blocked`, `network_isolated`).
@@ -16,7 +16,8 @@
   - Codex: `1 / 30`
   - Agy: `1 / 80` (`agy:3p` pool blocked at 0% until `2026-12-25T06:12:29Z`; `agy:gemini` healthy)
 - **Finished Evidence:**
-  - `packages/core/src/orchestrator/{intake,planner,router,verifier,engine}.ts`
-  - Full offline suite + real `bwrap` + real Playwright/axe tests passing (`CONCLAVE_OFFLINE_ONLY=1`).
-- **Known Failures:** None (Claude 5-hour subscription cooldown until 03:20Z handled cleanly via persisted cooldown & routing exclusion).
-- **Exact Next Step:** Implement Phase 5 & 6 (`packages/mcp` stdio MCP server, `packages/cli` full CLI + localhost SSE server with Host/Origin/token security, and `packages/web` React 19 instrument-panel dashboard).
+  - `@conclave/mcp`: stdio MCP server with 5 tools (`conclave_route`, `conclave_radar`, `conclave_models`, `conclave_status`, opt-in `conclave_run`) + full SDK client round-trip test.
+  - `@conclave/cli`: full CLI (`radar`, `models`, `doctor`, `serve`, `mcp`, `runs`, `bench`, prompt routing & runs) + hardened `127.0.0.1` HTTP/SSE server (Host/Origin validation, launch token auth, path-traversal protection).
+  - `@conclave/web`: React 19 + Vite instrument-panel dashboard (`Run`, `Radar`, `Bench`, `History`) with interactive SVG DAG, evidence inspector, SSE streaming, zero-call event replay, and self-hosted OFL fonts.
+- **Known Failures:** None.
+- **Exact Next Step:** Build Phase 7 pre-registered benchmark tasks (`bench/tasks/`), isolated grading harness (`bench/harness/`), run quota-priced paired live pilot + deterministic JSON/Markdown/SVG report generation.

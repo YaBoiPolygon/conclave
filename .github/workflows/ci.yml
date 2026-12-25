@@ -28,6 +28,9 @@ jobs:
       - name: Secret scan
         run: npm run secret-scan
 
+      - name: Build all workspaces
+        run: npm run build
+
       - name: Typecheck
         run: npm run typecheck
 
@@ -38,6 +41,3 @@ jobs:
         run: npm test
         env:
           CONCLAVE_OFFLINE_ONLY: '1'
-
-      - name: Build all workspaces
-        run: npm run build

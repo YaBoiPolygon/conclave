@@ -1,6 +1,8 @@
 #!/usr/bin/env node
-import { getMcpServerInfo } from './index.js';
+import { startStdioMcpServer } from './server.js';
 
-if (process.argv.includes('--version')) {
-  console.log(getMcpServerInfo().version);
-}
+// Never log to stdout in a stdio MCP server; stdout is strictly JSON-RPC frames.
+startStdioMcpServer().catch((err) => {
+  process.stderr.write(`[conclave-mcp] fatal: ${err instanceof Error ? err.message : String(err)}\n`);
+  process.exit(1);
+});
