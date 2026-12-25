@@ -12,3 +12,4 @@ bench/cassettes/private/
 bench/workspaces/
 packages/web/dist/
 *.tgz
+*.tsbuildinfo

@@ -1,15 +1,22 @@
 # Conclave Progress Checkpoint
 
-- **Current Phase:** Phase 0/1 — Preflight, Scaffold & Design Docs
-- **Last Pushed SHA:** _pending initial clean commit_
-- **Live-Check Status:** Preflight read-only CLI checks complete (`claude 2.1.355`, `codex-cli 0.179.0`, `agy 1.6.4`, `bwrap 0.13.1`, Nix Chromium `159.0.8154.112`, `gh` user `YaBoiPolygon`). Zero inference calls consumed.
+- **Current Phase:** Phase 2 Complete — Live Benchmark Radar verified live & offline; starting Phase 3 (Adapters, Containment & Budgets)
+- **Last Pushed SHA:** `2833a28128f0822b82739b30edb5fc63f0b8cff5` (pushing Milestone 1 next)
+- **Live-Check Status:**
+  - Live multi-source radar refresh succeeded across **5 independent sources** (0 LLM calls):
+    - `epoch` (`ok`, 3,140 raw obs, dataDate `2026-12-22`, CC BY 4.0)
+    - `livebench` (`ok`, 259 raw obs, release `2026-12-16`)
+    - `openrouter` (`ok`, 489 discovery catalog entries, excluded from quality scores)
+    - `swebench` (`ok`, 323 raw obs across Verified/Lite/Test/Multimodal/Multilingual)
+    - `openlm` (`ok`, 1,217 raw obs, Arena/Coding/Vision/ARC-AGI)
+    - `artificial_analysis` (`disabled` — no API key), `lmarena` (`withheld` — HTTP 403)
+  - 644 canonical deduplicated observations across 125 `(model, effort)` profiles, 120 unresolved aliases tracked transparently without silent merging.
 - **Consumed Call Budget (Nightly Ceilings: 30 Claude / 30 Codex / 80 agy):**
   - Claude: `0 / 30`
   - Codex: `0 / 30`
-  - Agy: `0 / 80` (Note: `agy` `3p-5h` pool observed at 0% until `2026-12-25T06:12:29Z`; `gemini-5h` at 65%, `gemini-weekly` at 91%)
+  - Agy: `0 / 80` (`agy` `3p-5h` at 0% until `2026-12-25T06:12:29Z`; `gemini-5h` 65%, `gemini-weekly` 91%)
 - **Finished Evidence:**
-  - Verified environment, RAM (~1.9 GiB available), disk (170G free), Node v24.22.3, npm 11.19.1, `bwrap --unshare-net` working with Node 24.
-  - Confirmed `~/Projects/conclave` absent and `YaBoiPolygon/conclave` 404 before scaffolding.
-  - Created monorepo workspace layout, strict TypeScript config, Vitest, ESLint, secret scanner, GitHub Actions CI, MIT license, `THIRD_PARTY_NOTICES.md`, `VISION.md`, `DECISIONS.md`, and `docs/{architecture,routing,protocol,evaluation}.md`.
+  - Pure-JS bounded ZIP reader (`zip.ts`), RFC 4180 CSV parser (`csv.ts`), origin-allowlisted conditional fetcher (`http.ts`), canonical identity resolver (`identity.ts`), 5 live source adapters (`sources.ts`), deduplication + empirical-Bayes shrinkage scorer (`scoring.ts`), single-flight atomic radar service (`radar-service.ts`).
+  - 13/13 offline unit tests passing under `CONCLAVE_OFFLINE_ONLY=1` covering identity separation (`Opus 5.6` vs `5.5`, `Astra` vs `Sol`, `Neon` effort variants), zip-slip rejection, 429 backoff, schema drift preservation, and concurrent single-flight refresh.
 - **Known Failures:** None.
-- **Exact Next Step:** Add minimal package entrypoints, run `npm install`, verify `typecheck`, `lint`, `test`, `build`, and `secret-scan`, create public repo `YaBoiPolygon/conclave`, and push Milestone 0.
+- **Exact Next Step:** Build Phase 3 (`packages/core/src/adapters/*`, `packages/core/src/sandbox.ts`, `packages/core/src/quota.ts`) and run bounded preflight adapter smoke checks.
