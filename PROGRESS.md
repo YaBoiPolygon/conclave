@@ -1,22 +1,21 @@
 # Conclave Progress Checkpoint
 
-- **Current Phase:** Phase 2 Complete — Live Benchmark Radar verified live & offline; starting Phase 3 (Adapters, Containment & Budgets)
-- **Last Pushed SHA:** `2833a28128f0822b82739b30edb5fc63f0b8cff5` (pushing Milestone 1 next)
+- **Current Phase:** Phase 3 Complete — Adapters, `bwrap` Containment & Quota Ledger verified live & offline; starting Phase 4 (Team Protocol & Orchestrator)
+- **Last Pushed SHA:** `7af9a63af06cd4392e8245a722f6dfd395100855` (pushing Milestone 2 next)
 - **Live-Check Status:**
-  - Live multi-source radar refresh succeeded across **5 independent sources** (0 LLM calls):
-    - `epoch` (`ok`, 3,140 raw obs, dataDate `2026-12-22`, CC BY 4.0)
-    - `livebench` (`ok`, 259 raw obs, release `2026-12-16`)
-    - `openrouter` (`ok`, 489 discovery catalog entries, excluded from quality scores)
-    - `swebench` (`ok`, 323 raw obs across Verified/Lite/Test/Multimodal/Multilingual)
-    - `openlm` (`ok`, 1,217 raw obs, Arena/Coding/Vision/ARC-AGI)
-    - `artificial_analysis` (`disabled` — no API key), `lmarena` (`withheld` — HTTP 403)
-  - 644 canonical deduplicated observations across 125 `(model, effort)` profiles, 120 unresolved aliases tracked transparently without silent merging.
+  - **Radar:** 5 live sources verified (`epoch`, `livebench`, `openrouter`, `swebench`, `openlm` — 644 canonical deduplicated observations, 489 OpenRouter discovery entries, 125 model profiles).
+  - **Sandbox (`bwrap 0.13.1`):** All 5 empirical containment probes passed (`workspace_write`, `host_write_blocked`, `host_tmp_canary_blocked`, `host_home_credentials_blocked`, `network_isolated`).
+  - **Bounded 1-Call Preflight Adapter Smoke:**
+    - `codex-cli` (`gpt-6.3-astra`, low): **PASSED** (`"OK"`, 11.2s, 13,044 tokens)
+    - `agy-cli` (`gemini-4-neon-low`, low, `agy:gemini` pool): **PASSED** (`"OK"`, 16.2s, 13,003 tokens)
+    - `claude-cli` (`sonnet`, low): **Verified 429 cooldown path** (`rate_limit_error`, parsed `resets 5:20am (Europe/Tallinn)` → `2026-12-25T03:20:00.000Z`, persisted cooldown in ledger)
+    - `openrouter-api` / `openai-compat-api`: cleanly `disabled` by default.
 - **Consumed Call Budget (Nightly Ceilings: 30 Claude / 30 Codex / 80 agy):**
-  - Claude: `0 / 30`
-  - Codex: `0 / 30`
-  - Agy: `0 / 80` (`agy` `3p-5h` at 0% until `2026-12-25T06:12:29Z`; `gemini-5h` 65%, `gemini-weekly` 91%)
+  - Claude: `1 / 30` (cooldown active until `2026-12-25T03:20:00.000Z`)
+  - Codex: `1 / 30`
+  - Agy: `1 / 80` (`agy:3p` pool blocked at 0% until `2026-12-25T06:12:29Z`; `agy:gemini` healthy)
 - **Finished Evidence:**
-  - Pure-JS bounded ZIP reader (`zip.ts`), RFC 4180 CSV parser (`csv.ts`), origin-allowlisted conditional fetcher (`http.ts`), canonical identity resolver (`identity.ts`), 5 live source adapters (`sources.ts`), deduplication + empirical-Bayes shrinkage scorer (`scoring.ts`), single-flight atomic radar service (`radar-service.ts`).
-  - 13/13 offline unit tests passing under `CONCLAVE_OFFLINE_ONLY=1` covering identity separation (`Opus 5.6` vs `5.5`, `Astra` vs `Sol`, `Neon` effort variants), zip-slip rejection, 429 backoff, schema drift preservation, and concurrent single-flight refresh.
-- **Known Failures:** None.
-- **Exact Next Step:** Build Phase 3 (`packages/core/src/adapters/*`, `packages/core/src/sandbox.ts`, `packages/core/src/quota.ts`) and run bounded preflight adapter smoke checks.
+  - `quota.ts` (atomic ledger, ceilings, cooldowns, 15% agy floor), `sandbox.ts` (process-group SIGTERM→SIGKILL, `CONCLAVE_DEPTH`, safe file materializer, verified `bwrap` containment), `adapters/{types,claude,codex,agy,remote,mock-replay,registry}.ts`.
+  - 20/20 offline + `bwrap` tests passing under `CONCLAVE_OFFLINE_ONLY=1`.
+- **Known Failures:** None (Claude 5-hour subscription cooldown until 03:20Z handled cleanly via persisted cooldown & routing exclusion).
+- **Exact Next Step:** Implement Phase 4 (`packages/core/src/orchestrator/*` — Intake, DAG Planner, Dynamic Router, Verifier with Playwright + axe-core + bwrap, and 7-stage Orchestrator with resume/cancellation/repair).
