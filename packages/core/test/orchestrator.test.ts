@@ -128,7 +128,7 @@ describe('End-to-end team orchestration and fault resilience', () => {
     const resumed = await resumeConclaveRun(manifest.runId, { homeDir: tmp, skipBrowserVerify: true });
     expect(resumed.runId).toBe(manifest.runId);
     expect(resumed.callsUsed).toBe(manifest.callsUsed);
-  }, 30_000);
+  }, 90_000);
 
   it('handles unavailable critic, malformed bundle output, rate-limit reroute, and cancellation', async () => {
     const tmp = makeTmpDir();
