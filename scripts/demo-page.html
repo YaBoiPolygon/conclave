@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tip calculator</title>
+<style>
+:root{font:16px/1.5 system-ui,sans-serif;color:#1d2a26;background:#eef2ee}
+body{margin:0;display:grid;place-items:start center;padding:56px 20px}
+main{width:min(100%,680px);display:grid;gap:28px}
+h1{font-size:32px;margin:0;letter-spacing:-.02em}
+form{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:18px}
+label{font-weight:600;font-size:14px;display:grid;gap:6px}
+input{font:inherit;font-size:20px;padding:10px 12px;border:1px solid #8a9a92;border-radius:8px;background:#fff;color:inherit;width:100%;box-sizing:border-box}
+input:focus-visible{outline:3px solid #1b7f5c;outline-offset:2px}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:18px;margin:0;border-top:1px solid #b9c5be;padding-top:24px}
+dt{font-size:14px;color:#465750}dd{margin:0;font-size:36px;font-weight:650;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+</style>
+</head>
+<body>
+<main>
+<h1>Split the bill</h1>
+<form>
+<label>Bill<input id="bill" inputmode="decimal" value="64"></label>
+<label>Tip, percent<input id="tip" inputmode="decimal" value="15"></label>
+<label>People<input id="people" inputmode="numeric" value="2"></label>
+</form>
+<dl aria-live="polite"><div><dt>Total with tip</dt><dd id="total"></dd></div><div><dt>Each person pays</dt><dd id="each"></dd></div></dl>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const money = (n) => Number.isFinite(n) ? '$' + n.toFixed(2) : 'Infinity';
+function update() {
+  const total = (parseFloat($('bill').value) || 0) * (1 + (parseFloat($('tip').value) || 0) / 100);
+  const people = Math.floor(Number($('people').value));
+  $('total').textContent = money(total);
+  $('each').textContent = people > 0 ? money(total / people) : '–';
+}
+document.querySelector('form').addEventListener('input', update);
+document.querySelector('form').addEventListener('submit', (e) => e.preventDefault());
+update();
+</script>
+</body>
+</html>

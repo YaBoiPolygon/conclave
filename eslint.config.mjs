@@ -4,7 +4,7 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['**/dist/**', '**/node_modules/**', 'bench/workspaces/**', 'bench/cassettes/private/**'],
+    ignores: ['**/dist/**', '**/node_modules/**', 'bench/workspaces/**'],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
