@@ -42,7 +42,7 @@ async function scene(name: string, options: { request: string; seed?: boolean; l
         acceptance: [{ do: 'fill', label: 'Bill', value: '80' }, { do: 'expect-text', text: '$92.00' }],
       };
     }
-    if (stage === 'critique') return { ...revise(), findings: [{ severity: 'high', title: 'Zero people divides by zero', detail: 'The per-person amount shows Infinity.', fix: 'Guard it.' }], acceptance: [{ do: 'fill', label: 'People', value: '0' }, { do: 'expect-no-text', text: 'Infinity' }] };
+    if (stage === 'critique') return { ...revise(), findings: [{ severity: 'high', title: 'Zero people divides by zero', detail: 'The per-person amount shows Infinity.', fix: 'Guard it.' }], acceptance: [{ do: 'fill', label: 'People', value: '0' }, { do: 'expect-no-text', text: 'Infinity' }, { do: 'fill', label: 'Bill', value: '100' }, { do: 'fill', label: 'Tip, percent', value: '10' }, { do: 'fill', label: 'People', value: '4' }, { do: 'expect-text', text: '$27.50' }] };
     return null;
   };
   const end = await h.follow(await h.start({ request: options.request }), options.until);
