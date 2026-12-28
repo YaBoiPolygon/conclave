@@ -1,19 +1,37 @@
 {
-  "name": "@conclave/cli",
-  "version": "0.1.0",
+  "name": "conclave-t3",
+  "version": "2.0.0",
+  "description": "A council of the models in your own T3 Code accounts",
   "type": "module",
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
-  "bin": {
-    "conclave": "dist/bin.js"
+  "license": "MIT",
+  "author": "Pol TG <YaBoiPolygon@users.noreply.github.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/YaBoiPolygon/conclave.git"
   },
-  "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+  "homepage": "https://github.com/YaBoiPolygon/conclave#readme",
+  "keywords": [
+    "t3-code",
+    "mcp",
+    "multi-model",
+    "agents"
+  ],
+  "bin": {
+    "conclave": "dist/conclave.mjs",
+    "conclave-t3": "dist/conclave.mjs"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
   },
   "dependencies": {
+    "axe-core": "^4.10.3",
+    "playwright-core": "^1.58.0"
+  },
+  "devDependencies": {
     "@conclave/core": "*",
-    "@conclave/mcp": "*",
-    "zod": "^3.25.0"
+    "@conclave/mcp": "*"
   }
 }
