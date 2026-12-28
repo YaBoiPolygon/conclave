@@ -386,6 +386,16 @@ describe('modes and trust', () => {
     expect(runOf(h, end).final).toMatchObject({ stageId: 'draft', trust: 'issues' });
   });
 
+  it('after a serious finding, only a check that failed before proves the repair', async () => {
+    const run = async (before: 'passed' | 'failed') => {
+      const h = host('twoLabs', { verifyStage: async (_r, s) => [s.subject === 'draft' && before === 'failed' ? failedCheck() : passed()] });
+      h.child = (stage) => (stage === 'critique' ? revise() : null);
+      return runOf(h, await h.run('build a unit converter web page')).final!;
+    };
+    expect(await run('passed')).toMatchObject({ stageId: 'repair', trust: 'checked' });
+    expect(await run('failed')).toMatchObject({ stageId: 'repair', trust: 'verified' });
+  });
+
   it('never says verified without a check that ran', async () => {
     const h = host('twoLabs', { verifyStage: async () => [] });
     const end = await h.run('write an essay about bridges');

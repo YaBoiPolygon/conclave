@@ -189,7 +189,7 @@ function contract(input: BriefInput): string {
   } else if (role === 'judge') {
     lines.push('```json', '{"winner":"A","scores":{"A":8,"B":6},"rationale":"…","borrow":["a specific idea from a losing candidate worth keeping"]}', '```');
   } else {
-    const fields = ['"summary":"what you did and any decision the user should know"'];
+    const fields = [role === 'repairer' ? '"summary":"what the finished work is and any decision the user should know. The user never saw the earlier version, so do not describe your corrections here"' : '"summary":"what you did and any decision the user should know"'];
     if (!input.writes) fields.push('"answer":"the complete deliverable, in Markdown"');
     if (playbook === 'math') fields.push('"finalAnswer":"only the answer"');
     if (playbook === 'research') fields.push('"citations":[{"claim":"…","url":"https://…","quote":"exact words from that page"}]');
@@ -199,6 +199,7 @@ function contract(input: BriefInput): string {
   }
   if (input.isWebApp && ['architect', 'critic', 'maker'].includes(role)) {
     lines.push(`"acceptance" is a short browser test of the main thing the user asked for${role === 'architect' ? '; use label and button texts the plan fixes exactly, and state them in the plan' : ', using the texts on the page'}. ${STEP_HELP}`);
+    if (role === 'critic') lines.push('If you report a high or medium problem that shows in the browser, the test must include it: steps that fail now and pass once it is fixed. That is how the council proves the repair.');
   }
   return lines.join('\n');
 }

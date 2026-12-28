@@ -26,7 +26,7 @@ Local checks cost no tokens. More models do not always mean a better answer, whi
 | Label | Meaning |
 |---|---|
 | **Verified** | A check the author did not write passed, and nothing failed |
-| **Checked** | Only the author's own tests passed |
+| **Checked** | The checks passed, but part of the work has no independent confirmation: only the author tested it, or a serious problem was repaired and no check proves the repair |
 | **Reviewed** | Another model approved, nothing was run |
 | **Unverified** | Nothing could be checked, and the card says why |
 | **Open issues** | Something still fails, and it is listed |

@@ -1539,7 +1539,7 @@ export class Council {
     run.final = final;
     if (!judgedThis && !review && this.seriousFindings(run).length > 0 && stage.role === 'repairer') {
       const n = this.seriousFindings(run).length;
-      run.notes.push(`The critic raised ${n} serious point${n === 1 ? '' : 's'}. The repair addressed ${n === 1 ? 'it' : 'them'}, and nobody reviewed the repair again.`);
+      run.notes.push(`The critic raised ${n} serious point${n === 1 ? '' : 's'}. A repair followed, and nobody reviewed it again.`);
     }
     if (!ended) run.status = 'done';
     audit(this.home, { event: 'run.finished', runId: run.id, status: run.status, trust: final.trust, tasks: tasksUsed(run) }, this.now());
@@ -1611,14 +1611,21 @@ export function trustOf(run: Run, checks: Check[], critic: CriticResult | null, 
   if (checks.some((c) => c.status === 'failed')) return 'issues';
   if (judgedThis && critic?.verdict === 'revise' && critic.findings.some((f) => f.severity !== 'low')) return 'issues';
   const passed = checks.filter((c) => c.status === 'passed' && SUBSTANTIVE.test(c.id));
-  if (passed.some((c) => c.basis !== 'author')) return 'verified';
+  const outside = passed.filter((c) => c.basis !== 'author');
+  if (outside.length > 0 && !judgedThis && critic?.verdict === 'revise' && critic.findings.some((f) => f.severity !== 'low')) {
+    // Serious points were repaired and nobody looked again. Only a check that failed before and passes now proves the repair.
+    const subject = run.stages.find((s) => s.role === 'critic' && s.state === 'done')?.subject;
+    const before = subject ? checksFor(run, subject) : [];
+    return outside.some((c) => before.some((b) => b.id === c.id && b.status === 'failed')) ? 'verified' : 'checked';
+  }
+  if (outside.length > 0) return 'verified';
   if (passed.length > 0) return 'checked';
   return critic?.verdict === 'approve' && judgedThis ? 'reviewed' : 'unverified';
 }
 
 export const TRUST_TEXT: Record<FinalInfo['trust'], { label: string; meaning: string }> = {
   verified: { label: 'Verified', meaning: 'independent checks ran on this machine and passed' },
-  checked: { label: 'Checked', meaning: 'the author’s own tests passed; nothing independent confirmed it' },
+  checked: { label: 'Checked', meaning: 'the checks passed, but part of the work has no independent confirmation' },
   reviewed: { label: 'Reviewed', meaning: 'another model approved it; no automatic check applies' },
   unverified: { label: 'Unverified', meaning: 'nothing confirmed it' },
   issues: { label: 'Open issues', meaning: 'at least one check or serious finding is unresolved' },

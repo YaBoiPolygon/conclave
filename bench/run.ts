@@ -191,7 +191,7 @@ export async function grade(task: string, dir: string | null, result: Record<str
     return { score: Number(ok), passed: ok, detail: ok ? 'exact' : `answered ${clean(result?.finalAnswer).slice(0, 60) || 'nothing'}` };
   }
   if (!dir || !fs.existsSync(dir)) return no('no files');
-  const box = fs.mkdtempSync(path.join(HOME, 'grade-'));
+  const box = fs.mkdtempSync(path.join(os.tmpdir(), 'conclave-grade-'));
   try {
     copyTree(dir, box);
     if (kindOf(task) === 'web') {
