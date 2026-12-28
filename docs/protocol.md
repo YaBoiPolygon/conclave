@@ -1,28 +1,102 @@
-# Team Orchestration Protocol
+# Protocol 1
 
-Conclave executes every user request through a 7-stage deterministic state machine backed by an append-only event log (`events.jsonl`) and atomic run manifest (`manifest.json`).
+The MCP server and the conducting agent talk in single actions. The server owns all state, so a conductor that forgets everything can call `conclave_next` and carry on.
 
-## Stages
+## Tools
 
-1. **Intake:** Classifies the prompt into a primary task class (`app_building`, `algorithmic_coding`, `debugging`, `quantitative_reasoning`, `exam_style`, `research`, `writing`, `design`, `general`), extracts deliverable type, constraints, required modalities, acceptance checks, and call budget. Zero-call dry runs use a local heuristic intake clearly labeled `provisional`.
-2. **Plan:** Synthesizes a bounded acyclic graph (DAG) of stages. Each stage declares `id`, `role` (`architect`, `implementer`, `specialist`, `critic`, `synthesizer`, `verifier`, `repairer`), `capabilityWeights`, `dependsOn`, `outputSchema`, and `acceptanceChecks`. Cycles, dangling edges, or budget overruns are rejected before execution begins.
-   - `quick`: single best specialist + verification (minimal stages for simple tasks).
-   - `standard`: plan/draft + cross-lab critique + verification + bounded repair (default).
-   - `max`: multi-candidate parallel/sequential drafting on high-difficulty nodes + cross-lab critique + independent synthesis + verification + up to 3 repair rounds.
-3. **Route:** Resolves each stage against the pinned radar snapshot and currently reachable adapters. Produces a complete routing audit: winning `(model, effort, route)`, runner-up candidates, rejected candidates with explicit reasons (quota cooldown, missing modality, excluded provider, low coverage), uncertainty, and lab-diversity status.
-4. **Draft:** Executes specialist stages with bounded context slices and isolated scratch/workspace directories. On multi-candidate nodes, candidates are drafted independently before critique to avoid groupthink (*Should We Be Going MAD?*, Smit et al., 2024). Incompatible code patches are compared by verification evidence rather than blindly merged.
-5. **Critique & Synthesis:** Assigns a critic from a different model lab whenever reachable (explicitly logging `single_lab_fallback` if unavailable). Critique output is schema-validated as structured findings: `{ id, severity: "high"|"medium"|"low", evidence, location, checkableCorrection }`. Every `high`-severity finding must be either fixed or explicitly dispositioned with evidence.
-6. **Verify:** Runs domain-appropriate independent verification:
-   - *Code & Web Apps:* typecheck, build, hidden tests inside `bwrap` (`--unshare-net`), plus headless Playwright functional & `axe-core` accessibility audits and mobile/desktop viewport screenshots.
-   - *Math / Quantitative:* symbolic/numerical recomputation and exact answer checks.
-   - *Exam-Style:* independent candidate agreement + answer-key validation where available.
-   - *Research:* citation grounding against provided primary sources with explicit `unverified` flags.
-   - *Writing:* structured task-specific rubric scoring.
-7. **Repair & Finish:** Applies targeted patches using exact verifier diagnostics (capped at 3 rounds and within run budget), re-runs affected checks, and terminates in one of six explicit statuses: `verified`, `completed_unverified`, `partial`, `blocked`, `unavailable`, or `canceled`.
+| Tool | Purpose |
+|---|---|
+| `conclave_start` | New run from `request`, `projectDir`, optional `planOnly` |
+| `conclave_sync_accounts` | Takes the raw `orchestrator_capabilities` result |
+| `conclave_report` | Takes one or more `{actionId, result}`; returns the next action |
+| `conclave_next` | The current action, for `continue` and for recovery |
+| `conclave_resume`, `conclave_cancel` | Continue or end a stopped run |
+| `conclave_accounts`, `conclave_preferences` | Show usage; show or change remembered choices |
+| `conclave_history`, `conclave_radar`, `conclave_doctor` | Past runs, benchmark data, setup check |
 
-## Failure, Resume, and Cancellation
+Prompts: `council`, `council-plan`.
 
-- Every stage transitions atomically through `pending → routed → running → completed | failed | skipped | canceled`.
-- Interrupting a run (`SIGINT` / `AbortSignal`) terminates the active subprocess group (`SIGTERM → SIGKILL`) and persists a clean checkpoint.
-- Resuming a run replays `events.jsonl` to reconstruct completed stages without duplicating finished chargeable calls.
-- Malformed structured outputs trigger at most one schema-repair retry within call budget before failing cleanly.
+## Actions
+
+Every action has `runId`, `protocol`, `type`, `do` (one instruction in words) and sometimes a `card`.
+
+| `type` | The conductor |
+|---|---|
+| `sync` | Reads T3's accounts and passes them on |
+| `ask` | Shows `questions` with checkboxes, or posts `plainText` |
+| `delegate` | Calls `delegate_task` once per task with exactly `arguments` |
+| `wait` | Ends its turn. T3 wakes it when a child finishes |
+| `continue` | Calls `conclave_next`; a slow local check is done or under way |
+| `schedule` | Calls T3's `schedule_task`, to resume after a limit resets |
+| `pause` | Tells the user `message` and stops |
+| `final` | Posts `message` unchanged |
+
+## A normal run
+
+```mermaid
+sequenceDiagram
+  actor U as You
+  participant H as Chat agent
+  participant B as Conclave
+  participant T as T3 Code
+  U->>H: /conclave build me a tip calculator page
+  H->>B: conclave_start
+  B-->>H: sync
+  H->>T: orchestrator_capabilities
+  H->>B: conclave_sync_accounts
+  B-->>H: ask (accounts, mode)
+  H->>U: checkboxes
+  U-->>H: choices
+  H->>B: conclave_report
+  B-->>H: delegate (plan card + exact arguments)
+  H->>T: delegate_task
+  B-->>H: wait
+  T-->>H: child finished
+  H->>B: conclave_report
+  Note over B: browser and sandbox checks, no tokens
+  B-->>H: delegate (blind critic)
+  H->>T: delegate_task
+  T-->>H: child finished
+  H->>B: conclave_report
+  B-->>H: final (card + message)
+  H->>U: one answer
+```
+
+## A limit
+
+```mermaid
+sequenceDiagram
+  participant T as T3 Code
+  participant H as Chat agent
+  participant B as Conclave
+  actor U as You
+  T-->>H: child failed: "usage limit reached, resets 5:20pm"
+  H->>B: conclave_report (error unchanged)
+  Note over B: finished stages stay saved,<br/>the pool rests until its reset
+  B-->>H: ask (stop card)
+  H->>U: swap, wait, continue with less, finish now, cancel
+  U-->>H: wait and resume
+  H->>B: conclave_report
+  B-->>H: schedule (reset + 1 minute)
+  H->>T: schedule_task
+  T-->>H: at the reset
+  H->>B: conclave_resume
+  B-->>H: delegate (only the failed stage)
+```
+
+## Rules the server enforces
+
+- **Allowlist.** A target outside the approved accounts is never produced. A report naming another account or model stops the run.
+- **No double spending.** Each attempt has a fixed `clientRequestId`, `conclave:<run>:<stage>:<attempt>`. T3 returns the existing task if it is sent twice. A resumed run repeats only what is missing.
+- **Late results.** A report for a finished, replaced or unknown action is recorded and ignored.
+- **Recursion.** Child tasks are marked `CONCLAVE-CHILD-TASK`. The Skill and the server's instructions tell them not to start councils. The server refuses a request that carries the mark.
+- **Bounded.** `maxChildTasks` (14 by default) covers retries too. A malformed or transient failure is retried once.
+- **Untrusted output.** Child results are parsed with strict schemas. Text from one child reaches another only inside a fence, labelled as material.
+
+## Briefs
+
+Briefs carry `v1` and are self-contained: the request, the task, inputs as files, rules, and the JSON to write. The child writes to `runs/<id>/results/<stage>.<n>/result.json`. If it cannot, it may reply with the same JSON.
+
+## Compatibility
+
+`protocol` changes only when an old Skill could misread an action. The installer always writes the matching Skill, and `conclave_doctor` reports a mismatch.

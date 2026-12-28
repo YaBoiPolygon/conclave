@@ -1,55 +1,64 @@
-# Conclave Architecture
+# Architecture
 
-Conclave is a standalone TypeScript monorepo (`Node >= 24`, strict TypeScript, Zod runtime boundaries, pure-JS core dependencies) with one canonical orchestration engine and append-only event stream driving three interfaces: a CLI, a locally served React/Vite instrument-panel dashboard, and a stdio MCP server.
+Conclave has three parts. Each does one thing.
 
-```
-                   ┌──────────────────────────────────────────┐
-                   │        Entry Points (Thin Shells)        │
-                   ├──────────────┬──────────────┬────────────┤
-                   │ @conclave/cli│ @conclave/web│@conclave/mcp│
-                   │ (CLI + HTTP/ │ (React/Vite  │ (Stdio MCP  │
-                   │  SSE server) │  Instrument) │  SDK host)  │
-                   └──────┬───────┴──────┬───────┴─────┬──────┘
-                          └──────────────┼─────────────┘
-                                         ▼
-              ┌────────────────────────────────────────────────────┐
-              │                   @conclave/core                   │
-              ├────────────────────┬───────────────┬───────────────┤
-              │ Live Benchmark     │ Team Protocol │ Execution &   │
-              │ Radar              │ Orchestrator  │ Containment   │
-              │ • Fetch + Envelope │ • Intake      │ • Claude CLI  │
-              │ • Zip/CSV/HTML     │ • DAG Planner │ • Codex CLI   │
-              │ • Identity Resolve │ • Router      │ • Agy CLI     │
-              │ • Shrinkage Scorer │ • Critique    │ • Mock/Replay │
-              │ • Atomic Snapshots │ • Verifier    │ • Optional API│
-              │                    │ • Repair Loop │ • bwrap Box   │
-              └────────────────────┴───────────────┴───────────────┘
-                                         │
-                                         ▼
-              ┌────────────────────────────────────────────────────┐
-              │ Atomic Local Store (~/.conclave or $CONCLAVE_HOME) │
-              │ • radar/snapshots/<id>.json + raw/ + history.jsonl │
-              │ • runs/<runId>/manifest.json + events.jsonl        │
-              │ • runs/<runId>/workspace/ + artifacts/             │
-              │ • quota/ledger.json (atomic lock + reservations)   │
-              └────────────────────────────────────────────────────┘
+```mermaid
+flowchart LR
+  U[You, in a T3 Code chat] -->|/conclave build me …| H
+  subgraph T3 Code
+    H["Hands: the chat's agent<br/>follows the Skill"]
+    C1[Child task]
+    C2[Child task]
+  end
+  H <-->|one action at a time| B["Brain: Conclave MCP server<br/>plans, routes, checks"]
+  H -->|delegate_task| C1 & C2
+  B -->|briefs| F[("~/.conclave/runs")]
+  C1 & C2 -->|results| F
+  F --> B
+  B --> V[Sandbox and headless browser]
 ```
 
-## Workspace Layout
+| Part | Where | What it does |
+|---|---|---|
+| **Front door** | `skill/SKILL.md` | Tells any T3 agent how to run the loop. Contains no model names and no logic. |
+| **Brain** | `packages/core`, `packages/mcp` | Reads accounts, picks models, writes briefs, validates results, runs checks, returns the next exact action. |
+| **Hands** | The agent in your chat | Calls T3's own tools (`delegate_task`, `task_status`, `html_render`, `schedule_task`) with the arguments it is given. |
 
-| Path | Role |
+The brain makes no model calls and holds no credentials. All model work happens in T3 child tasks, on accounts you ticked.
+
+## Why the chat's agent never chooses a model
+
+A model that picks its own colleagues is neither repeatable nor safe for your accounts. Conclave returns the full `delegate_task` arguments. When T3 reports which account and model ran, Conclave compares them with what it asked for. A mismatch stops the run.
+
+## Code map
+
+| Path | Contents |
 |---|---|
-| `packages/core` | Canonical domain schemas, radar ingestors & scoring engine, identity resolver, adapter runtime, `bwrap` sandbox & materializer, quota ledger, 7-stage DAG orchestrator, verification runners |
-| `packages/cli` | `conclave` executable, subcommands (`radar`, `models`, `doctor`, `serve`, `mcp`, `bench`, `runs`), localhost HTTP + SSE server with Host/Origin validation and launch token auth |
-| `packages/web` | React 19 + Vite instrument-panel dashboard (`Run`, `Radar`, `Bench`, `History`), self-hosted OFL fonts (`IBM Plex Sans`, `JetBrains Mono`) |
-| `packages/mcp` | Stdio MCP server (`@modelcontextprotocol/sdk`) exposing `conclave_route`, `conclave_radar`, `conclave_models`, `conclave_status`, and opt-in `conclave_run` |
-| `bench/` | Pre-registered immutable benchmark tasks, grading harnesses kept outside model-visible workspaces, statistical analyzer, and versioned result manifests |
-| `docs/` | Architecture, routing math, team protocol, evaluation design, and captured UI media |
+| `packages/core/src/council/host.ts` | Reads T3's account list, tolerantly |
+| `…/council/plan.ts` | Request type, modes, stages |
+| `…/council/router.ts` | Model and account choice, spread, independence |
+| `…/council/machine.ts` | The run: start, next, report, resume, cancel |
+| `…/council/limits.ts`, `pools.ts`, `usage.ts` | Limit messages, pools, estimates and measurements |
+| `…/council/briefs.ts` | What children are told, and the shape of what they return |
+| `…/council/workspace.ts` | Private copies and patches |
+| `…/council/verify.ts`, `sandbox.ts` | Browser, tests, citations, containment |
+| `…/council/cards.ts`, `report.ts` | In-chat cards and the one-file report |
+| `…/setup/` | Install, uninstall, doctor |
+| `…/radar/` | Public benchmark sources and scoring |
+| `packages/mcp` | The MCP tools, prompts and instructions |
+| `packages/cli` | Maintenance commands, and the bundle that ships |
 
-## Security & Containment Boundaries
+## Data on disk
 
-1. **Subprocess Hygiene:** Every CLI adapter uses `execFile` / `spawn` with argument arrays (`shell: false`), explicit stdin EOF, bounded stdout/stderr ring buffers, process-group `SIGTERM -> SIGKILL` cancellation, and a recursion guard (`CONCLAVE_DEPTH`).
-2. **File Materialization:** Structured outputs are validated against strict relative-path rules (rejecting `..`, absolute paths, symlinks, archive escapes, executable hooks, file count and byte caps) before materializing into a fresh private workspace.
-3. **OS Sandbox (`bwrap`):** Candidate builds, unit tests, and verification scripts run inside Bubblewrap (`--unshare-net --die-with-parent`, read-only system mounts, private writable workspace, scrubbed environment). A self-test verifies host write denial, credential read denial, and network isolation before reporting containment as verified.
-4. **Local Server Hardening:** `conclave serve` binds exclusively to `127.0.0.1`, validates `Host` and `Origin` headers against localhost, requires a per-launch bearer/query token for run execution and artifact routes, and strictly confines artifact downloads inside the authorized run directory.
-5. **No Silent Billing:** Local subscriptions (`claude`, `codex`, `agy`) are routed first. Optional remote API adapters (OpenRouter / OpenAI-compatible) are disabled by default and never triggered automatically on a subscription 429 or outage.
+Everything is in `~/.conclave` (change it with `CONCLAVE_HOME`).
+
+| Path | Contents |
+|---|---|
+| `preferences.json` | Remembered accounts, mode, budgets (`schemaVersion: 2`) |
+| `usage.json` | Counted units, learned capacity, cooldowns (`schemaVersion: 2`) |
+| `runs/<id>/` | `run.json`, briefs, results, cards, output |
+| `audit.jsonl` | Append-only log of every approval, task and mismatch |
+| `radar/` | Cached public benchmark data |
+| `app/`, `bin/`, `install.json`, `backups/` | The installed app, and what the installer changed |
+
+**Migrations.** `version.json` records the data version. Files from 0.x are moved to `legacy-v1/` and never read. An unreadable preferences file is set aside, and Conclave asks again; it never guesses which accounts are allowed.

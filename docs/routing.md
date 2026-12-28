@@ -1,50 +1,27 @@
-# Live Benchmark Radar & Dynamic Routing
+# Routing
 
-## 1. Ingestion Pipeline
+How Conclave picks a model for a stage.
 
-Every benchmark source executes a deterministic, bounded pipeline:
+1. **Candidates.** Every model of every approved account, minus pools that are resting or full, and models that failed in this run.
+2. **Score.** Public benchmarks become scores per ability. A stage weighs abilities: a web page is 50 % front-end, 35 % agentic coding, 15 % instruction following.
+3. **Caution.** Utility = score − 0.35 × uncertainty. A new model with one lucky result does not win.
+4. **Independence.** Critics and judges prefer another lab ([modes](modes.md#independence)).
+5. **Account.** If several accounts offer the model, the emptier pool gets it.
+6. **Spread**, if you chose it ([usage](usage.md#spending-strategy)).
 
-`Fetch (conditional ETag/Last-Modified, timeout & redirect caps, origin allowlist)`
-`→ Validate Envelope (content-type, byte ceiling, decompression & zip-slip limits)`
-`→ Persist Bounded Raw Snapshot`
-`→ Parse & Schema-Validate Observations (Zod)`
-`→ Resolve Model Identities`
-`→ Deduplicate Cross-Site Mirrors`
-`→ Score Capabilities & Publish Atomic Snapshot`
+The plan card shows the reason and the runner-up. The same inputs always give the same plan.
 
-Failures (HTTP 403/429/5xx, schema drift, empty parse) are recorded as structured source health events without overwriting last-known-good snapshots. A single-flight lock prevents duplicate concurrent refreshes across CLI and server processes.
+## New and unknown models
 
-## 2. Canonical Identity Model
+Accounts and models come from T3 at run time. No model list is built in. A model that no benchmark covers is **provisional**: it ranks below measured ones and is labelled "no benchmark data". It is used when nothing measured is available.
 
-Conclave separates five orthogonal axes so incompatible entries are never conflated:
+## Benchmark data
 
-1. **Canonical Release ID** (e.g. `anthropic/claude-opus-5.6` vs `anthropic/claude-opus-5.5`, `openai/gpt-6.3-astra` vs `openai/gpt-6.2-sol`)
-2. **Reasoning Effort / Mode** (`none`, `low`, `medium`, `high`, `xhigh`, `max`, `unknown`)
-3. **Context & Modality Profile** (`text`, `vision`, `tools`, `structured_output`, `context_window`)
-4. **Evaluation Harness / Variant** (e.g. `swe-bench-verified` vs `swe-bench-bash-only`, `livebench-2026-12-16`)
-5. **Execution Route & Quota Pool** (`claude-cli`, `codex-cli`, `agy-cli:gemini`, `agy-cli:3p`, `openrouter`, `mock`, `replay`)
+`conclave radar refresh` fetches public results from Epoch AI, LiveBench, SWE-bench, OpenLM Arena and the OpenRouter catalogue, and Artificial Analysis if you set its key. A run refreshes them when they are old. If a source fails, its last good copy is kept with its date.
 
-Exact aliases and confirmed mappings resolve automatically. Fuzzy string matches are never silently merged; they are surfaced under `conclave radar --unresolved` for inspection. Newly discovered catalog models enter a `provisional` state without invented scores.
+- **Names.** Exact and confirmed aliases are merged. Similar names are not guessed.
+- **Scales.** Percentages are scaled above chance. Arena ratings use a fixed curve.
+- **Weights.** Relevance, age and saturation. The same result on two sites counts once.
+- **Thin evidence** is pulled towards the middle and gets a wide ±.
 
-## 3. Capability Taxonomy
-
-Routing scores are computed over 16 explicit dimensions:
-
-`agentic_coding`, `algorithmic_coding`, `frontend_webdev`, `math`, `reasoning`, `research`, `writing`, `science`, `factuality`, `instruction_following`, `tool_use`, `long_context`, `vision_spatial`, `cad_3d`, `latency`, `reliability`.
-
-Coverage is tracked explicitly per dimension: a high algorithmic coding score is weak evidence for `frontend_webdev`, and missing `cad_3d` or `writing` evidence appears transparently as low observed coverage and wide uncertainty rather than fabricated rank #1.
-
-## 4. Normalization, Shrinkage, and Tie-Breaking
-
-- **Protocol-Aware Normalization:**
-  - Percentage / accuracy benchmarks use bounded above-chance scaling `max(0, (s - baseline) / (ceiling - baseline))` mapped to `[0, 100]`.
-  - Elo / arena ratings map via a fixed reference logistic scale centered at `1200` (`50 + 50 * tanh((elo - 1200) / 250)`), preventing arbitrary min-max distortion when new models appear.
-- **Weighting:** Each observation weight combines source relevance to the target capability, freshness decay (`exp(-ln(2) * ageDays / halfLifeDays)`), harness comparability, and saturation penalty (benchmarks where top models cluster above 97% receive reduced discriminative weight).
-- **Deduplication:** Observations sharing `(canonicalModelId, effort, upstreamBenchmarkId, observedDate)` keep the highest-authority primary source rather than double-counting mirrored leaderboards.
-- **Empirical-Bayes Shrinkage & Uncertainty:**
-  Let `W = sum(w_i)` be the total effective weight for `(model, capability)` and `y_bar` be the weighted mean. With prior mean `mu_0` (population median or conservative neutral `50`) and prior strength `k` (default `2.5`):
-
-  `score = (W * y_bar + k * mu_0) / (W + k)`
-
-  Uncertainty (`±` half-width) combines observation dispersion and inverse square-root effective sample mass `sqrt(sigma_obs^2 / max(1, n_eff) + sigma_prior^2 / (W + k))`. A single noisy benchmark or unverified release cannot leapfrog well-evidenced frontier models.
-- **Task Routing & Tie-Breaking:** Given a stage's capability weight vector `v`, candidate utility is the weighted dot product `sum(v_c * score_{m,c})` minus an explicit risk/uncertainty penalty (`lambda * uncertainty`), filtered by hard constraints (reachability, quota headroom >= 15% on `agy` pools, required modalities, exclusions). Candidates within a practical tie band (`<= 1.5` points) break ties by route locality, quota headroom, measured latency, and cross-lab diversity (preferring a distinct lab for critique/verification stages).
+Scores show differences in public tests, not in your task. Many choices are near ties, and the card says so.

@@ -1,0 +1,18 @@
+name: Bug
+description: Something does not work
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes: { label: What happened, description: What you did, what you expected, and what you got. }
+    validations: { required: true }
+  - type: textarea
+    id: doctor
+    attributes: { label: Output of "conclave doctor", description: Please remove account names and home paths., render: text }
+    validations: { required: true }
+  - type: input
+    id: agent
+    attributes: { label: Agent of the chat, placeholder: "Claude, Codex, Antigravity, …" }
+  - type: input
+    id: system
+    attributes: { label: System, placeholder: "macOS 15, Ubuntu 24.04, Windows with WSL2, …" }

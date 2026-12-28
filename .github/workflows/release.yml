@@ -1,0 +1,35 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run secret-scan
+      - run: npm run build
+      - name: The tag must match the version
+        run: test "v$(node packages/cli/dist/conclave.mjs --version)" = "$GITHUB_REF_NAME"
+      - name: Allow the Linux sandbox
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - run: npm test
+      - name: Package under a name that never changes, so the install command stays the same
+        run: |
+          npm pack -w conclave-t3 --pack-destination .
+          mv conclave-t3-*.tgz conclave-t3.tgz
+          sha256sum conclave-t3.tgz > conclave-t3.tgz.sha256
+          awk -v v="${GITHUB_REF_NAME#v}" '$0 ~ "^## \\["v"\\]" {on=1; next} /^## \[/ {on=0} on' CHANGELOG.md > notes.md
+      - run: gh release create "$GITHUB_REF_NAME" conclave-t3.tgz conclave-t3.tgz.sha256 --title "$GITHUB_REF_NAME" --notes-file notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}

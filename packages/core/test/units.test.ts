@@ -88,6 +88,11 @@ describe('failure messages', () => {
       if (reset) expect(f.resetAt).toBe(reset);
     });
   }
+  it('knows a limit recorded from a real T3 child task (Antigravity, 2026-12-28)', () => {
+    const f = classifyFailure({ text: 'You have reached your Antigravity quota for this period.', status: 'failed', driver: 'antigravity', now });
+    expect(f.kind).toBe('quota_exhausted');
+    expect(f.resetAt).toBeNull();
+  });
   it('treats RESOURCE_EXHAUSTED as quota only where that is what it means', () => {
     expect(classifyFailure({ text: 'RESOURCE_EXHAUSTED', driver: 'antigravity' }).kind).toBe('quota_exhausted');
     expect(classifyFailure({ text: 'RESOURCE_EXHAUSTED', driver: 'other' }).kind).toBe('rate_limited');

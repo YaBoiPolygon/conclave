@@ -29,6 +29,7 @@ const PATTERNS: Pattern[] = [
   { kind: 'quota_exhausted', regex: /(?:usage|session|weekly|monthly|5-hour|five-hour) limit (?:has been )?(?:reached|exceeded)/i },
   { kind: 'quota_exhausted', regex: /reached (?:your|their|the) [\w\s]{0,30}usage limit/i },
   { kind: 'quota_exhausted', regex: /\busageLimitExceeded\b|\bGoUsageLimitError\b|subscription quota exceeded|insufficient (?:account )?(?:funds|quota)/i },
+  { kind: 'quota_exhausted', regex: /(?:reached|hit|used up) (?:your|the) (?:[\w-]+ ){0,4}quota\b/i },
   { kind: 'quota_exhausted', regex: /exhausted your (?:capacity|quota)|quota (?:exhausted|exceeded)|exceeded your current quota/i, },
   { kind: 'quota_exhausted', regex: /RESOURCE_EXHAUSTED|individual quota reached/i, drivers: ['antigravity'] },
   { kind: 'overloaded', regex: /\boverloaded\b|serverOverloaded|\b529\b|at capacity|no capacity available|\b503\b[^.\n]{0,40}(?:unavailable|overload)/i },

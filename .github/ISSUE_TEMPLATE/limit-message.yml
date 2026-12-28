@@ -1,0 +1,12 @@
+name: Limit message not recognised
+description: An account hit its limit and Conclave called it something else
+labels: [limits]
+body:
+  - type: textarea
+    id: message
+    attributes: { label: The exact message, description: Without account names or IDs. }
+    validations: { required: true }
+  - type: input
+    id: agent
+    attributes: { label: T3 agent, placeholder: Cursor }
+    validations: { required: true }
