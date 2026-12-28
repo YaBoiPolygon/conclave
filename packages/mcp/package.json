@@ -1,12 +1,9 @@
 {
   "name": "@conclave/mcp",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
-  "bin": {
-    "conclave-mcp": "dist/bin.js"
-  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit"
@@ -15,5 +12,6 @@
     "@conclave/core": "*",
     "@modelcontextprotocol/sdk": "^1.17.0",
     "zod": "^3.25.0"
-  }
+  },
+  "private": true
 }
