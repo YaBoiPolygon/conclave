@@ -1064,7 +1064,7 @@ export class Council {
   private delegateAction(run: Run, attempts: Attempt[], card?: Card): Action {
     return this.base(run, card, {
       type: 'delegate' as const,
-      do: `Call delegate_task ${attempts.length === 1 ? 'once' : `${attempts.length} times`} with exactly these arguments. Then call conclave_report with runId "${run.id}" and, per task, its actionId and the unchanged result.`,
+      do: `${attempts.some((a) => run.attempts.indexOf(a) === 0) ? 'If you have not called orchestrator_capabilities in this chat, call it once first; T3 requires that. ' : ''}Call delegate_task ${attempts.length === 1 ? 'once' : `${attempts.length} times`} with exactly these arguments. Then call conclave_report with runId "${run.id}" and, per task, its actionId and the unchanged result.`,
       tasks: attempts.map((a) => ({ actionId: a.id, arguments: this.delegateArgs(run, a) })),
     });
   }

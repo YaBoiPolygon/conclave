@@ -32,7 +32,7 @@ Repeat until `type` is `final` or `pause`:
 |---|---|
 | `sync` | `orchestrator_capabilities`, then `conclave_sync_accounts` with `runId` and the whole result |
 | `ask` | Ask `questions` with your question tool, labels exact, `multiSelect` as given. No such tool: post `plainText` and end your turn. Report the answers |
-| `delegate` | One `delegate_task` per entry of `tasks`, with its `arguments` exactly as given. Report each result under its `actionId` |
+| `delegate` | T3 wants one `orchestrator_capabilities` call per chat before the first task. Then one `delegate_task` per entry of `tasks`, with its `arguments` exactly as given. Report each result under its `actionId` |
 | `wait` | End your turn. When T3 wakes you: `task_status` for the finished task, then report |
 | `continue` | `conclave_next` |
 | `schedule` | `schedule_task` with `arguments`. Report the result |
