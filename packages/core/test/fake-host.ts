@@ -58,7 +58,8 @@ export type Answers = Record<string, string[] | ((labels: string[]) => string[])
 export const LIMIT_TEXT: Record<string, string> = {
   claudeAgent: "You've hit your session limit · resets 5:20pm (Europe/Berlin)",
   codex: "You’ve hit your usage limit. Try again in 2 hours 10 minutes.",
-  antigravity: 'RESOURCE_EXHAUSTED: Individual quota reached.',
+  // Recorded from a real child task on 2026-12-28.
+  antigravity: 'You have reached your Antigravity quota for this period.',
 };
 
 export const passed = (id = 'tests', basis: Check['basis'] = 'tool'): Check => ({ id, name: id, status: 'passed', summary: 'ok', basis, artifacts: [] });

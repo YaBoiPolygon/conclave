@@ -119,6 +119,8 @@ export interface Run {
   base: Base | null;
   /** `account::model` pairs that failed in this run. */
   blocked: string[];
+  /** The user said: move to another approved account with the same model, and do not ask again. */
+  autoSwap?: boolean;
   ask: PendingAsk | null;
   askCount: number;
   setupAnswers: Record<string, string[]>;

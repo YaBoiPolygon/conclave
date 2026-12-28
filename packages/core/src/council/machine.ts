@@ -555,10 +555,10 @@ export class Council {
     const what = `${target.nickname}${hasSeparatePools(target.driver) ? ` (${poolLabel(target.driver, target.poolId.split('::').at(-1)!)})` : ''}`;
     const catalog = loadCatalog(this.home)!;
     const input = await this.routeInput(run, this.approvedAccounts(run, catalog));
-    const spares = swapsFor(target, input).filter((a) => this.settings().hotSpares.includes(a.id));
+    const spares = swapsFor(target, input).filter((a) => run.autoSwap || this.settings().hotSpares.includes(a.id));
     if (spares[0]) {
       this.swapTo(run, target, spares[0]);
-      run.notes.push(`${what} reached its limit. ${spares[0].nickname} took over with the same model, as you set up.`);
+      run.notes.push(`${what} reached its limit. ${spares[0].nickname} took over with the same model, as you ${run.autoSwap ? 'chose' : 'set up'}.`);
       return;
     }
     const plan = await this.planRest(run);
@@ -1344,6 +1344,7 @@ export class Council {
     } else {
       const broken = run.stages.find((s) => s.state === 'pending' && s.choice && (s.choice.chosen.poolId === stop.poolId || run.blocked.includes(`${s.choice.chosen.accountId}::${s.choice.chosen.modelId}`)));
       const from = broken?.choice?.chosen;
+      let keepSwapping = false;
       if (from) {
         const everyone = await this.routeInput(run, catalog.accounts.filter((a) => a.usable));
         const swaps = swapsFor(from, everyone).sort((a, b) => Number(run.approved.includes(b.id)) - Number(run.approved.includes(a.id)));
@@ -1354,11 +1355,18 @@ export class Council {
               ? { label: `Switch to ${swap.nickname}`, description: `Same model (${from.modelLabel}), another approved account.`, value: `swap:${swap.id}` }
               : { label: `Also allow ${swap.nickname}`, description: `Same model (${from.modelLabel}) on an account you have not approved. For this run only.`, value: `swap:${swap.id}` },
           );
+          const approved = swaps.filter((a) => run.approved.includes(a.id)).length;
+          if (stop.reason === 'limit' && approved > 1) {
+            keepSwapping = true;
+            options.push({ label: 'Switch as often as needed', description: `Same model, across your ${approved} other approved accounts, without asking again in this run.`, value: `swapall:${swap.id}` });
+          }
         }
       }
       if (stop.reason === 'failure') options.push({ label: 'Try again', description: 'Run the failed stage once more on the same model.', value: 'retry' });
       const plan = run.stages.length > 0 ? await this.planRest(run) : null;
-      if (plan && plan.route.unroutable.length === 0) {
+      // The same models on another account is what "Switch" already offers.
+      const sameModels = keepSwapping && plan !== null && [...plan.route.choices.values()].every((c) => stageOf(run, c.stageId)?.choice?.chosen.modelId === c.chosen.modelId);
+      if (plan && plan.route.unroutable.length === 0 && !sameModels) {
         const change = plan.after - plan.before;
         const names = [...new Set([...plan.route.choices.values()].filter((c) => stageOf(run, c.stageId)?.state === 'pending').map((c) => c.chosen.modelLabel))].slice(0, 3).join(', ');
         options.push({ label: 'Re-plan without it', description: `Use ${names}. Expected quality ${change < -0.05 ? `${Math.abs(change).toFixed(1)} points lower` : 'about the same'} (benchmark estimate).`, value: 'replan' });
@@ -1381,8 +1389,9 @@ export class Council {
       run.stop = null;
       if (run.stages.length === 0) run.status = 'setup';
     };
-    if (value.startsWith('swap:')) {
-      const id = value.slice(5);
+    if (value.startsWith('swap:') || value.startsWith('swapall:')) {
+      const id = value.slice(value.indexOf(':') + 1);
+      if (value.startsWith('swapall:')) run.autoSwap = true;
       const account = loadCatalog(this.home)!.accounts.find((a) => a.id === id && a.usable);
       if (!account) throw new ProtocolError('That account is no longer available.');
       if (!run.approved.includes(id)) {

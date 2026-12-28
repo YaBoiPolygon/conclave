@@ -170,6 +170,26 @@ describe('limits', () => {
     expect(h.limited.has(h.calls.at(-1)!.args.target.providerInstanceId)).toBe(false);
   });
 
+  it('keeps switching between approved accounts after one yes', async () => {
+    const h = host('oneLabThreeAccounts');
+    let tasks = 0;
+    h.child = (stage, _b, call) => {
+      if (stage === 'draft' && ++tasks <= 2) h.limited.add(call.args.target.providerInstanceId);
+      return stage === 'draft' && tasks <= 2 ? "You've hit your session limit · resets 5:20pm (Europe/Berlin)" : null;
+    };
+    const stop = isType(await h.follow(await h.start('write an essay about bridges'), (a) => a.type === 'ask' && a.actionId !== 'ask.1'), 'ask');
+    const labels = stop.questions[0]!.options.map((o) => o.label);
+    expect(labels).toContain('Switch as often as needed');
+    // Nothing but the account would change, so "Re-plan" would be the same offer twice.
+    expect(labels).not.toContain('Re-plan without it');
+    h.answers = { next: ['Switch as often as needed'] };
+    const asked = h.asked.length;
+    const end = isType(await h.follow(stop), 'final');
+    expect(runOf(h, end).status).toBe('done');
+    expect(h.asked.length - asked).toBe(1);
+    expect(new Set(h.calls.filter((c) => c.stage === 'draft').map((c) => c.args.target.providerInstanceId)).size).toBe(3);
+  });
+
   it('re-plans on the other lab and says what that costs', async () => {
     const h = host('twoLabs');
     const stop = isType(await limitAuthor(h), 'ask');
