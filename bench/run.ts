@@ -1,7 +1,7 @@
 /**
  * The benchmark, run through T3 Code with your own accounts. How to: bench/README.md.
  *
- *   npx tsx bench/run.ts new --accounts "Work-Claude,Personal-ChatGPT" [--tasks a,b] [--spread]   shows the forecast, spends nothing
+ *   npx tsx bench/run.ts new --accounts "Work-Claude,Personal-ChatGPT" [--tasks a,b] [--spread] [--drafts-first a,b]   shows the forecast, spends nothing
  *   npx tsx bench/run.ts next <id> [how many]     child tasks to start now, as delegate_task arguments
  *   npx tsx bench/run.ts report <id> <key> <T3 result as JSON, or: completed | failed "message">
  *   npx tsx bench/run.ts status <id>
@@ -13,6 +13,9 @@
  *   self-refine   the draft's author improves its own work, with as many extra tasks as the council used
  *   eco           the draft, or its repair when a local check failed
  *   council       what the Balanced run delivered
+ *
+ * With --drafts-first, a task whose first draft passes every hidden test stops there: nothing built
+ * on it can score higher. The tasks named after the flag run in full anyway, to measure harm.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -29,7 +32,7 @@ const ARMS = ['one-shot', 'other-lab', 'self-refine', 'eco', 'council'] as const
 type Arm = (typeof ARMS)[number];
 interface Extra { arm: 'other-lab' | 'self-refine'; n: number; status: 'issued' | 'running' | 'done' | 'failed'; target: Candidate; dir: string; briefPath: string; resultPath: string; issuedAt: string; failure?: string; retries: number }
 interface TaskState { id: string; runId: string | null; extras: Extra[]; pausedUntil?: string; missing: string[]; grades: Partial<Record<Arm, { score: number; passed: boolean; detail: string }>> }
-interface State { id: string; createdAt: string; accounts: string[]; spread: boolean; tasks: TaskState[] }
+interface State { id: string; createdAt: string; accounts: string[]; spread: boolean; full?: string[]; tasks: TaskState[] }
 
 const HOME = getConclavePaths().home;
 const dirOf = (id: string) => path.join(HOME, 'bench', id);
@@ -118,10 +121,19 @@ const extraKey = (t: TaskState, e: Extra) => `${t.id}/${e.arm}.${e.n}.${e.retrie
 /** What the council spent after the draft; the baseline gets the same. */
 const extraTasks = (run: Run) => run.attempts.filter((a) => a.status === 'done' && a.stageId !== 'draft').length;
 
+/** Drafts first: a perfect draft ends the task, unless it was named in advance to run in full. */
+async function held(state: State, t: TaskState): Promise<boolean> {
+  if (!state.full || state.full.includes(t.id) || stage(runOf(t), 'draft')?.state !== 'done') return false;
+  const { dir, result } = versionOf(t, 0);
+  t.grades['one-shot'] ??= await grade(t.id, dir, result);
+  return t.grades['one-shot'].passed;
+}
+
 async function pending(state: State, t: TaskState): Promise<Array<{ key: string; arguments: unknown }>> {
   const out: Array<{ key: string; arguments: unknown }> = [];
   if (t.pausedUntil && Date.parse(t.pausedUntil) > Date.now()) return out;
   delete t.pausedUntil;
+  if (await held(state, t)) return out;
   let action: Action;
   if (!t.runId) {
     const folder = path.join(dirOf(state.id), t.id, 'delivered');
@@ -134,6 +146,7 @@ async function pending(state: State, t: TaskState): Promise<Array<{ key: string;
   if (action.type === 'delegate') for (const task of action.tasks) out.push({ key: `${t.id}/council.${task.actionId}`, arguments: task.arguments });
   const run = runOf(t)!;
   const draft = stage(run, 'draft');
+  if (state.full && !state.full.includes(t.id) && draft?.state !== 'done') return out;
   const live = (arm: Extra['arm'], n: number) => t.extras.find((e) => e.arm === arm && e.n === n && e.status !== 'failed');
   if (draft?.choice && !t.missing.includes('other-lab') && !live('other-lab', 0)) {
     const other = (await candidates(state, draft.weights)).find((c) => c.lab !== draft.choice!.chosen.lab);
@@ -266,7 +279,18 @@ function reportText(state: State): { json: unknown; md: string } {
     ...state.tasks.filter((t) => t.runId).map((t) => { const m = models(t); return `| ${t.id} | ${ARMS.map((a) => (t.grades[a] ? f(t.grades[a]!.score * 100, 0) : '–')).join(' | ')} | ${m.author}, ${m.critic}, ${m.other} | ${m.verdict} | ${m.trust} |`; }), '',
     '## Failed hidden tests', '', ...state.tasks.flatMap((t) => ARMS.filter((a) => a !== 'eco' && t.grades[a] && !t.grades[a]!.passed).map((a) => `- ${t.id}, ${a}: ${t.grades[a]!.detail}`)), '',
   ].join('\n');
-  return { md, json: { id: state.id, createdAt: state.createdAt, spread: state.spread, rows, pairs, tasks: state.tasks.filter((t) => t.runId).map((t) => ({ task: t.id, ...models(t), grades: t.grades, costs: costs(t) })) } };
+  const first = state.tasks.filter((t) => t.grades['one-shot']);
+  const good = first.filter((t) => t.grades['one-shot']!.passed), bad = first.filter((t) => !t.grades['one-shot']!.passed);
+  const ran = (list: TaskState[]) => list.filter((t) => t.grades.council);
+  const count = (list: TaskState[], arm: Arm) => { const g = list.filter((t) => t.grades[arm]); return `${g.filter((t) => t.grades[arm]!.passed).length} of ${g.length}`; };
+  const draftsFirst = !state.full ? '' : [
+    '## Drafts first', '', `The first draft passed every hidden test in ${good.length} of ${first.length} tasks (95 % interval ${wilson(good.length, first.length || 1).map((x) => f(x * 100, 0)).join(' to ')} %).`, '',
+    `| First draft | Then the council passed | Then self-refine passed | Other lab passed |`, '|---|---|---|---|',
+    `| Had a fault (${bad.length}) | ${count(bad, 'council')} | ${count(bad, 'self-refine')} | ${count(bad, 'other-lab')} |`,
+    `| Perfect, run in full (${ran(good).length} of ${good.length}) | ${count(ran(good), 'council')} | ${count(ran(good), 'self-refine')} | ${count(ran(good), 'other-lab')} |`, '',
+    'The tables below hold only the tasks that ran in full. Faulty drafts are over-represented there, so their averages do not describe all 20 tasks.', '',
+  ].join('\n');
+  return { md: md.replace('| Arm |', `${draftsFirst ? `${draftsFirst}\n` : ''}| Arm |`), json: { id: state.id, createdAt: state.createdAt, spread: state.spread, rows, pairs, tasks: state.tasks.filter((t) => t.runId).map((t) => ({ task: t.id, ...models(t), grades: t.grades, costs: costs(t) })) } };
 }
 
 const [command, ...rest] = process.argv.slice(2);
@@ -276,7 +300,7 @@ if (command === 'new') {
   const known = loadCatalog()?.accounts.filter((a) => a.usable).map((a) => a.nickname) ?? [];
   if (accounts.length === 0 || accounts.some((a) => !known.includes(a))) throw new Error(`Name the accounts it may use with --accounts. Known: ${known.join(', ') || 'none yet, run /conclave accounts first'}`);
   const tasks = flag('tasks')?.split(',') ?? allTasks();
-  const state: State = { id: new Date().toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-'), createdAt: new Date().toISOString(), accounts, spread: rest.includes('--spread'), tasks: tasks.map((id) => ({ id, runId: null, extras: [], missing: [], grades: {} })) };
+  const state: State = { id: new Date().toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-'), createdAt: new Date().toISOString(), accounts, spread: rest.includes('--spread'), ...(flag('drafts-first') === undefined ? {} : { full: flag('drafts-first')!.split(',') }), tasks: tasks.map((id) => ({ id, runId: null, extras: [], missing: [], grades: {} })) };
   const top = (await candidates(state, { agentic_coding: 0.5, algorithmic_coding: 0.25, instruction_following: 0.25 }))[0];
   save(state);
   console.log(`${state.id}\n${tasks.length} tasks. Expect 4 to 6 child tasks each: ${tasks.length * 4} to ${tasks.length * 6} in total${top ? `, mostly ${top.modelLabel}` : ''}.\nOnly these accounts are used: ${accounts.join(', ')}.\nNothing is spent until you start what "next" prints.`);

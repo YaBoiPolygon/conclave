@@ -25,6 +25,18 @@ All arms get the same request. Baselines are built around the council's own firs
 - Pages are graded by browser steps, accessibility rules and phone width.
 - **Score** is the share of hidden tests passed. **Passed** means all of them.
 
+## Amendment of 2026-12-28: drafts first
+
+Made after two tasks had finished in every arm and six *other-lab* drafts were graded. Every one of these answers had full marks.
+
+The council, *eco* and *self-refine* all start from the first draft. When that is perfect, they cannot score higher, only lower. Running them there costs 3 to 5 child tasks each and can only show a tie or harm. So the rest of the run works like this:
+
+1. Every task gets its first draft, which is graded at once.
+2. A draft with any fault runs in every arm.
+3. A perfect draft stops there, except in six tasks fixed before their results were known: *bracelet* and *cron*, which had already run, and *urn, web-units, jsonpatch, ttlcache*, the first four by a hash of their names. They run in full whatever the draft scores, to show harm.
+
+No task, hidden test or grader was changed.
+
 ## Statistics
 
 Pass rates have Wilson 95 % intervals. Score differences are compared task by task, with a paired bootstrap 95 % interval. An interval that includes 0 means **no difference was shown**. Usage units are Conclave's estimates; T3 Code gives no token counts. Model time is from start to result file and includes waiting inside T3.
