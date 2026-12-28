@@ -1,0 +1,12 @@
+[
+ [{"do":"expect-text","text":"0 open, 0 done"},{"do":"expect-text","text":"Nothing here"},{"do":"expect-no-text","text":"Undo"}],
+ [{"do":"fill","label":"New task","value":"  Buy milk "},{"do":"click","name":"Add"},{"do":"expect-text","text":"1 open, 0 done"},{"do":"click","name":"Buy milk"},{"do":"expect-text","text":"0 open, 1 done"}],
+ [{"do":"fill","label":"New task","value":"   "},{"do":"click","name":"Add"},{"do":"expect-text","text":"0 open, 0 done"}],
+ [{"do":"fill","label":"New task","value":"Buy milk"},{"do":"click","name":"Add"},{"do":"fill","label":"New task","value":"BUY MILK "},{"do":"click","name":"Add"},{"do":"expect-text","text":"Already on the list"},{"do":"expect-text","text":"1 open, 0 done"},{"do":"fill","label":"New task","value":"Tea"},{"do":"click","name":"Add"},{"do":"expect-no-text","text":"Already on the list"},{"do":"expect-text","text":"2 open, 0 done"}],
+ [{"do":"fill","label":"New task","value":"<b>x</b>"},{"do":"click","name":"Add"},{"do":"expect-text","text":"<b>x</b>"}],
+ [{"do":"fill","label":"New task","value":"Aa"},{"do":"click","name":"Add"},{"do":"fill","label":"New task","value":"Bb"},{"do":"click","name":"Add"},{"do":"click","name":"Aa"},{"do":"click","name":"Done"},{"do":"expect-text","text":"1 open, 1 done"},{"do":"expect-no-text","text":"Bb"},{"do":"click","name":"Open"},{"do":"expect-text","text":"Bb"},{"do":"expect-no-text","text":"Aa"}],
+ [{"do":"fill","label":"New task","value":"Aa"},{"do":"click","name":"Add"},{"do":"click","name":"Done"},{"do":"expect-text","text":"Nothing here"}],
+ [{"do":"fill","label":"New task","value":"Aa"},{"do":"click","name":"Add"},{"do":"click","name":"Aa"},{"do":"click","name":"Delete Aa"},{"do":"expect-text","text":"0 open, 0 done"},{"do":"click","name":"Undo"},{"do":"expect-text","text":"0 open, 1 done"},{"do":"expect-no-text","text":"Undo"}],
+ [{"do":"fill","label":"New task","value":"Aa"},{"do":"click","name":"Add"},{"do":"fill","label":"New task","value":"Bb"},{"do":"click","name":"Add"},{"do":"click","name":"Aa"},{"do":"click","name":"Bb"},{"do":"click","name":"Clear done"},{"do":"expect-text","text":"0 open, 0 done"},{"do":"click","name":"Undo"},{"do":"expect-text","text":"0 open, 2 done"}],
+ [{"do":"fill","label":"New task","value":"Aa"},{"do":"click","name":"Add"},{"do":"click","name":"Delete Aa"},{"do":"fill","label":"New task","value":"Bb"},{"do":"click","name":"Add"},{"do":"expect-no-text","text":"Undo"},{"do":"expect-text","text":"1 open, 0 done"}]
+]

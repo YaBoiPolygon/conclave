@@ -1,0 +1,12 @@
+[
+ [{"do":"fill","label":"Bill","value":"100"},{"do":"fill","label":"People","value":"3"},{"do":"expect-text","text":"Total: 115.00"},{"do":"expect-text","text":"Per person: 38.34"},{"do":"expect-text","text":"Extra: 0.02"}],
+ [{"do":"expect-text","text":"Total: 0.00"},{"do":"expect-text","text":"Per person: 0.00"},{"do":"expect-no-text","text":"-0.00"}],
+ [{"do":"fill","label":"Bill","value":"1.005"},{"do":"fill","label":"Tip %","value":"0"},{"do":"expect-text","text":"Total: 1.01"}],
+ [{"do":"fill","label":"Bill","value":"0.70"},{"do":"fill","label":"Tip %","value":"10"},{"do":"fill","label":"People","value":"7"},{"do":"expect-text","text":"Total: 0.77"},{"do":"expect-text","text":"Per person: 0.11"},{"do":"expect-text","text":"Extra: 0.00"}],
+ [{"do":"fill","label":"Bill","value":"100"},{"do":"fill","label":"People","value":"3"},{"do":"select","label":"Round","value":"Up to 0.05"},{"do":"expect-text","text":"Per person: 38.35"},{"do":"expect-text","text":"Extra: 0.05"},{"do":"select","label":"Round","value":"Up to 1"},{"do":"expect-text","text":"Per person: 39.00"},{"do":"expect-text","text":"Extra: 2.00"}],
+ [{"do":"fill","label":"Bill","value":"60"},{"do":"fill","label":"Tip %","value":"0"},{"do":"fill","label":"People","value":"3"},{"do":"select","label":"Round","value":"Up to 1"},{"do":"expect-text","text":"Per person: 20.00"},{"do":"expect-text","text":"Extra: 0.00"}],
+ [{"do":"fill","label":"People","value":"0"},{"do":"expect-text","text":"Check the numbers"},{"do":"expect-no-text","text":"Per person:"},{"do":"fill","label":"People","value":"2"},{"do":"expect-no-text","text":"Check the numbers"}],
+ [{"do":"fill","label":"People","value":"2.5"},{"do":"expect-text","text":"Check the numbers"}],
+ [{"do":"fill","label":"Bill","value":"-5"},{"do":"expect-text","text":"Check the numbers"},{"do":"fill","label":"Bill","value":""},{"do":"expect-text","text":"Total: 0.00"}],
+ [{"do":"fill","label":"Bill","value":"80"},{"do":"fill","label":"People","value":"4"},{"do":"select","label":"Round","value":"Up to 1"},{"do":"click","name":"Reset"},{"do":"expect-text","text":"Total: 0.00"},{"do":"fill","label":"Bill","value":"100"},{"do":"expect-text","text":"Per person: 115.00"}]
+]

@@ -1,0 +1,13 @@
+[
+ [{"do":"expect-text","text":"1 cup = 240 ml"}],
+ [{"do":"fill","label":"Amount","value":" 1 1/2 "},{"do":"expect-text","text":"1 1/2 cup = 360 ml"}],
+ [{"do":"fill","label":"Amount","value":"1,5"},{"do":"expect-text","text":"1,5 cup = 360 ml"}],
+ [{"do":"fill","label":"Amount","value":"3/4"},{"do":"select","label":"To","value":"tbsp"},{"do":"expect-text","text":"3/4 cup = 12 tbsp"}],
+ [{"do":"select","label":"To","value":"g"},{"do":"select","label":"Ingredient","value":"Flour"},{"do":"expect-text","text":"1 cup = 127.2 g"},{"do":"click","name":"Swap"},{"do":"expect-text","text":"1 g = 0.01 cup"}],
+ [{"do":"select","label":"From","value":"lb"},{"do":"select","label":"To","value":"oz"},{"do":"expect-text","text":"1 lb = 16 oz"}],
+ [{"do":"select","label":"From","value":"ml"},{"do":"select","label":"To","value":"kg"},{"do":"expect-text","text":"1 ml = less than 0.01 kg"}],
+ [{"do":"fill","label":"Amount","value":"0"},{"do":"expect-text","text":"0 cup = 0 ml"}],
+ [{"do":"fill","label":"Amount","value":"1/0"},{"do":"expect-text","text":"Enter an amount"},{"do":"fill","label":"Amount","value":"-1"},{"do":"expect-text","text":"Enter an amount"},{"do":"fill","label":"Amount","value":"1.2.3"},{"do":"expect-text","text":"Enter an amount"},{"do":"fill","label":"Amount","value":""},{"do":"expect-text","text":"Enter an amount"}],
+ [{"do":"select","label":"From","value":"g"},{"do":"select","label":"To","value":"cup"},{"do":"select","label":"Ingredient","value":"Sugar"},{"do":"fill","label":"Amount","value":"100"},{"do":"expect-text","text":"100 g = 0.49 cup"}],
+ [{"do":"fill","label":"Amount","value":"1.005"},{"do":"select","label":"From","value":"ml"},{"do":"expect-text","text":"1.005 ml = 1.01 ml"}]
+]

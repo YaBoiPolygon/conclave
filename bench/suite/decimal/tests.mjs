@@ -1,0 +1,12 @@
+import { calc } from './solution.mjs';
+import { check, done, eq } from './check.mjs';
+const t = (e, p, m, w) => eq(`${e.slice(0, 24)} ${p} ${m ?? ''}`, () => calc(e, p, m), w);
+t('0.1+0.2', 2, undefined, '0.30'); t('1/3*3', 0, undefined, '1'); t('2.5', 0, undefined, '2'); t('3.5', 0, undefined, '4'); t('-2.5', 0, 'half-up', '-3'); t('-2.5', 0, 'half-down', '-2'); t('2.51', 0, 'half-down', '3');
+t('-0.4', 0, undefined, '0'); t('-0.001', 2, 'trunc', '0.00'); t('-0.001', 2, 'floor', '-0.01'); t('-0.001', 2, 'ceil', '0.00'); t('0.001', 2, 'ceil', '0.01'); t('-1.5', 0, 'floor', '-2'); t('1.999', 2, 'trunc', '1.99');
+t('8/4/2', 1, undefined, '1.0'); t('2-3-4', 0, undefined, '-5'); t('--5', 0, undefined, '5'); t('2*-3', 0, undefined, '-6'); t('-(1+2)*3', 0, undefined, '-9'); t('.5+5.', 1, undefined, '5.5'); t(' 1 +\t2 ', 0, undefined, '3'); t('6/-4', 1, undefined, '-1.5');
+t('1/7', 50, undefined, '0.14285714285714285714285714285714285714285714285714'); t('0.125', 2, undefined, '0.12'); t('0.375', 2, undefined, '0.38'); t('1.005', 2, 'half-up', '1.01'); t('9.995', 2, 'half-up', '10.00'); t('(1/3+1/6)', 0, undefined, '0'); t('(1/3+7/6)', 0, undefined, '2'); t('007', 0, undefined, '7'); t('0', 3, 'floor', '0.000'); t('+-+3', 0, undefined, '-3'); t('1-(2-(3-4))', 0, undefined, '-2');
+check('hundreds of digits', () => calc(`${'9'.repeat(300)}+1`, 0) === `1${'0'.repeat(300)}`);
+const err = (e, p, m, type) => check(`${e || 'empty'} ${p} ${m ?? ''} throws ${type.name}`, () => { try { calc(e, p, m); } catch (x) { return x instanceof type; } return false; });
+for (const e of ['', ' ', '1+', '1 2', '(1', '1)', '()', '1e3', '.', '1..2', '2**3', '1,5', 'a', '*1', '1/0+', '(1/0', '٣']) err(e, 2, undefined, SyntaxError);
+err('1/0', 2, undefined, RangeError); err('1/(2-2)', 2, undefined, RangeError); err('0/0', 0, undefined, RangeError); err('0*(1/0)', 0, undefined, RangeError); err('1', -1, undefined, RangeError); err('1', 51, undefined, RangeError); err('1', 1.5, undefined, RangeError); err('1', 2, 'up', RangeError); err('1', '2', undefined, RangeError);
+done();

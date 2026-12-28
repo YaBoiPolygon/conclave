@@ -1,0 +1,15 @@
+import { best, compare } from './solution.mjs';
+import { check, cpuMs, done, eq, throws } from './check.mjs';
+const t = (cards, name, ranks) => eq(cards, () => { const b = best(cards.split(' ')); return [b.name, b.ranks]; }, [name, ranks]);
+t('Ts Th Td 2c 2s', 'full house', [10, 2]); t('9s 9h Ac 5d 3s', 'pair', [9, 14, 5, 3]); t('As 2h 3d 4c 5s', 'straight', [5]); t('As Kh Qd Jc Ts', 'straight', [14]); t('Ks Ah 2d 3c 4s', 'high card', [14, 13, 4, 3, 2]);
+t('As 2s 3s 4s 5s 6h 7h', 'straight flush', [5]); t('2s 4s 6s 8s Ts Qs Kd', 'flush', [12, 10, 8, 6, 4]); t('Ts Th Td 2c 2s 2h 3s', 'full house', [10, 2]); t('Ts Th 2d 2c 5s 5h Ad', 'two pair', [10, 5, 14]); t('Ts Th 2d 2c 5s 5h 4d', 'two pair', [10, 5, 4]);
+t('8s 8h 8d 8c 2s 2h 2d', 'four of a kind', [8, 2]); t('7s 7h 7d Kc 2s 3h Qd', 'three of a kind', [7, 13, 12]);
+t('5s 6s 7s 8s Ah Ad 9h', 'straight', [9]); t('As Ah Ad Ac *', 'four of a kind', [14, 13]); t('As Ah Ad Ac * *', 'four of a kind', [14, 13]); t('Ks Kh Kd Kc *', 'four of a kind', [13, 14]);
+t('As Ks Qs Js *', 'straight flush', [14]); t('2s 3s 4s 5s *', 'straight flush', [6]); t('As 3s 4s 5s *', 'straight flush', [5]); t('2s 2h 9d 9c *', 'full house', [9, 2]); t('2s 5h 9d Kc *', 'pair', [13, 9, 5, 2]); t('2s 5h 9d * *', 'three of a kind', [9, 5, 2]);
+t('As 9s 7s 2s *', 'flush', [14, 13, 9, 7, 2]); t('As Ks 7s 2s *', 'flush', [14, 13, 12, 7, 2]); t('4s 8h * * Qd', 'three of a kind', [12, 8, 4]); t('6s 9h * * 8d', 'straight', [10]); t('Ts Th * * 3d 5c 7h', 'four of a kind', [10, 7]); t('9s Ts * * 2h 2d 5c', 'four of a kind', [2, 10]);
+const c = (a, b, w) => eq(`${a} against ${b}`, () => compare(a.split(' '), b.split(' ')), w);
+c('As Kh 9d 5c 3s', 'Ah Kd 9c 5s 3h', 0); c('2s 2h 3d 4c 5s', 'As Kh Qd Jc 9s', 1); c('As 2h 3d 4c 5s', '2s 3h 4d 5c 6s', -1); c('Ts Th Td 2c 2s', '9s 9h 9d Ac As', 1); c('Ts Th 9d 9c 3s', 'Td Tc 9s 9h 4d', -1); c('8s 8h 8d 8c 2s 2h 2d', '8s 8h 8d 8c *', -1);
+for (const [n, x] of Object.entries({ four: '2s 3s 4s 5s', eight: '2s 3s 4s 5s 6s 7s 8s 9s', twice: '2s 2s 4s 5s 6s', rank: '1s 2s 3s 4s 5s', suit: '2x 3s 4s 5s 6s', '10': '10s 3s 4s 5s 6s', case: 'th 3s 4s 5s 6s', jokers: '* * * 5s 6s' })) throws(n, () => best(x.split(' ')));
+check('input unchanged', () => { const a = ['9s', '2h', '*', 'Kd', '3c'], b = [...a]; best(a); return a.join() === b.join(); });
+check('fast', () => { const h = ['9s', '2h', '*', 'Kd', '3c', '*', '7d']; return cpuMs(() => { for (let i = 0; i < 300; i++) best(h); }) < 15000; });
+done();

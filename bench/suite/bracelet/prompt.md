@@ -1,0 +1,1 @@
+How many different bracelets can be made from exactly 12 beads, with 4 red, 4 green and 4 blue, such that no two neighbouring beads have the same colour? Bracelets that are rotations or reflections of each other are the same. Give one integer.

@@ -116,8 +116,16 @@ function serve(root: string): Promise<{ server: http.Server; origin: string }> {
 
 type Page = import('playwright-core').Page;
 
-async function runStep(page: Page, step: BrowserStep): Promise<string | null> {
-  const timeout = 2500;
+/** How much slower than a normal computer this one is right now, 1 to 8. A busy machine must not fail a good page. */
+async function paceOf(page: Page): Promise<number> {
+  const started = Date.now();
+  await page.goto('about:blank', { timeout: 120_000 });
+  await page.screenshot({ timeout: 120_000 });
+  return Math.min(8, Math.max(1, (Date.now() - started) / 500));
+}
+
+async function runStep(page: Page, step: BrowserStep, pace: number): Promise<string | null> {
+  const timeout = 2500 * pace;
   const exactThenLoose = async <T>(run: (exact: boolean) => Promise<T>) => {
     try {
       return await run(true);
@@ -174,6 +182,12 @@ export interface AcceptanceSet {
 }
 
 export async function verifyWebApp(dir: string, shotsDir: string, acceptance: AcceptanceSet[]): Promise<Check[]> {
+  const checks = await browserChecks(dir, shotsDir, acceptance, null);
+  // One more try with the longest patience. A page that hangs by itself fails to load again, which is then its fault.
+  return checks.some((c) => c.id === 'web-runner' && /timeout/i.test(c.summary)) ? browserChecks(dir, shotsDir, acceptance, 8) : checks;
+}
+
+async function browserChecks(dir: string, shotsDir: string, acceptance: AcceptanceSet[], fixedPace: number | null): Promise<Check[]> {
   const root = fs.existsSync(path.join(dir, 'index.html')) ? dir : ['dist', 'public', 'build'].map((d) => path.join(dir, d)).find((d) => fs.existsSync(path.join(d, 'index.html')));
   if (!root) return [check('web-entry', 'Page exists', 'failed', 'There is no index.html to open.')];
   const browserInfo = await findBrowser();
@@ -208,14 +222,15 @@ export async function verifyWebApp(dir: string, shotsDir: string, acceptance: Ac
         return route.abort();
       });
       const page = await context.newPage();
-      page.setDefaultTimeout(8000);
+      const pace = fixedPace ?? (await paceOf(page));
+      page.setDefaultTimeout(8000 * pace);
       const errors: string[] = [];
       page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
       page.on('pageerror', (e) => errors.push(e.message));
       page.on('dialog', (d) => void d.accept().catch(() => undefined));
-      const open = () => page.goto(origin, { waitUntil: 'load', timeout: 15_000 });
+      const open = () => page.goto(origin, { waitUntil: 'load', timeout: 15_000 * pace });
       await open();
-      await page.waitForTimeout(250);
+      await page.waitForTimeout(250 * pace);
 
       const textLength = (await page.locator('body').innerText()).trim().length;
       checks.push(check('web-render', 'Page renders', textLength > 0 ? 'passed' : 'failed', textLength > 0 ? `The page opened and shows content.${note}` : 'The page is blank.'));
@@ -247,7 +262,7 @@ export async function verifyWebApp(dir: string, shotsDir: string, acceptance: Ac
       }
 
       await page.setViewportSize({ width: 390, height: 844 });
-      await page.waitForTimeout(150);
+      await page.waitForTimeout(150 * pace);
       const over = await page.evaluate(() => {
         const el = (globalThis as unknown as { document: { documentElement: { scrollWidth: number; clientWidth: number } } }).document.documentElement;
         return el.scrollWidth - el.clientWidth;
@@ -267,7 +282,7 @@ export async function verifyWebApp(dir: string, shotsDir: string, acceptance: Ac
         let failure: string | null = null;
         let done = 0;
         for (const step of set.steps) {
-          failure = await runStep(page, step);
+          failure = await runStep(page, step, pace);
           if (failure) break;
           done++;
         }
