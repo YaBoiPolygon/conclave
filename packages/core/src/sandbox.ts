@@ -2,7 +2,6 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { assertPathInside, ensureDir, sanitizeRelativePath } from './storage.js';
 
 export interface BoundedSpawnOptions {
   cwd: string;
@@ -40,34 +39,14 @@ export function sanitizeDiagnostics(text: string): string {
   return out;
 }
 
-export function checkRecursionGuard(maxDepth = 2): void {
-  const depth = Number(process.env.CONCLAVE_DEPTH ?? '0');
-  if (Number.isFinite(depth) && depth >= maxDepth) {
-    throw new Error(`Recursion guard triggered: CONCLAVE_DEPTH=${depth} >= ${maxDepth}`);
-  }
-}
-
-export function buildChildEnv(extra: Record<string, string | undefined> = {}): NodeJS.ProcessEnv {
-  const currentDepth = Number(process.env.CONCLAVE_DEPTH ?? '0');
-  const nextDepth = Number.isFinite(currentDepth) ? currentDepth + 1 : 1;
-  const env: NodeJS.ProcessEnv = {
-    PATH: process.env.PATH ?? '/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin',
+export function buildChildEnv(): NodeJS.ProcessEnv {
+  return {
+    PATH: process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin',
     HOME: process.env.HOME,
-    USER: process.env.USER,
     LANG: process.env.LANG ?? 'C.UTF-8',
     TERM: 'dumb',
     NO_COLOR: '1',
-    CONCLAVE_DEPTH: String(nextDepth),
   };
-  // Preserve explicit CLI home overrides if set (never dump or inspect contents)
-  for (const key of ['CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME', 'SSL_CERT_FILE', 'NIX_SSL_CERT_FILE']) {
-    if (process.env[key]) env[key] = process.env[key];
-  }
-  for (const [k, v] of Object.entries(extra)) {
-    if (v === undefined) delete env[k];
-    else env[k] = v;
-  }
-  return env;
 }
 
 export async function spawnBoundedSubprocess(
@@ -210,80 +189,6 @@ export async function spawnBoundedSubprocess(
   });
 }
 
-// --- Safe Structured File Materializer ---
-
-export interface MaterializeFileSpec {
-  path: string;
-  content: string;
-}
-
-export interface MaterializeLimits {
-  maxFiles?: number;
-  maxTotalBytes?: number;
-  maxFileBytes?: number;
-}
-
-const DISALLOWED_PATHS = [
-  /^\.git\//i,
-  /(?:^|\/)\.git$/i,
-  /^\.github\/workflows\//i,
-  /\.git\/hooks\//i,
-  /(?:^|\/)\.env(?:\.|$)/i,
-];
-
-export function materializeWorkspaceFiles(
-  workspaceDir: string,
-  files: MaterializeFileSpec[],
-  limits: MaterializeLimits = {},
-): string[] {
-  const maxFiles = limits.maxFiles ?? 64;
-  const maxTotalBytes = limits.maxTotalBytes ?? 4 * 1024 * 1024;
-  const maxFileBytes = limits.maxFileBytes ?? 512 * 1024;
-
-  if (files.length > maxFiles) {
-    throw new Error(`Materialized file count ${files.length} exceeds cap ${maxFiles}`);
-  }
-
-  ensureDir(workspaceDir);
-  const resolvedRoot = path.resolve(workspaceDir);
-  const written: string[] = [];
-  let totalBytes = 0;
-
-  for (const f of files) {
-    const safeRel = sanitizeRelativePath(f.path);
-    for (const bad of DISALLOWED_PATHS) {
-      if (bad.test(safeRel)) {
-        throw new Error(`Disallowed materialized path rejected: ${safeRel}`);
-      }
-    }
-    const bytes = Buffer.byteLength(f.content, 'utf8');
-    if (bytes > maxFileBytes) {
-      throw new Error(`File ${safeRel} size ${bytes} exceeds single-file cap ${maxFileBytes}`);
-    }
-    totalBytes += bytes;
-    if (totalBytes > maxTotalBytes) {
-      throw new Error(`Total materialized bytes ${totalBytes} exceeds cap ${maxTotalBytes}`);
-    }
-
-    const absTarget = assertPathInside(resolvedRoot, safeRel);
-    // Reject symlinks anywhere along the target parent path
-    const parentDir = path.dirname(absTarget);
-    ensureDir(parentDir);
-    const parentStat = fs.lstatSync(parentDir);
-    if (parentStat.isSymbolicLink()) {
-      throw new Error(`Symlink parent directory rejected: ${safeRel}`);
-    }
-    if (fs.existsSync(absTarget) && fs.lstatSync(absTarget).isSymbolicLink()) {
-      throw new Error(`Symlink target file rejected: ${safeRel}`);
-    }
-
-    fs.writeFileSync(absTarget, f.content, { mode: 0o644 });
-    written.push(safeRel);
-  }
-
-  return written;
-}
-
 // --- Bubblewrap (bwrap) OS Containment ---
 
 export interface SandboxExecOptions {
@@ -292,14 +197,23 @@ export interface SandboxExecOptions {
   args: string[];
   timeoutMs?: number;
   allowNetwork?: boolean;
+  /** Host folders shown read-only inside the workspace, such as an installed node_modules. `guest` is relative to it. */
   readOnlyMounts?: Array<{ host: string; guest: string }>;
   signal?: AbortSignal;
 }
 
+export type ContainmentKind = 'bubblewrap' | 'seatbelt' | 'none';
+
 export interface SandboxVerificationReport {
-  bwrapAvailable: boolean;
+  kind: ContainmentKind;
   verified: boolean;
   checks: Array<{ name: string; passed: boolean; detail: string }>;
+}
+
+/** PATH with the running tool first, so a shell started inside finds the same runtime. */
+function sandboxPath(command: string): string {
+  const own = path.isAbsolute(command) ? [path.dirname(command)] : [];
+  return [...new Set([...own, ...(process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin').split(path.delimiter)])].join(path.delimiter);
 }
 
 function buildBwrapArgs(opts: SandboxExecOptions): string[] {
@@ -347,25 +261,20 @@ function buildBwrapArgs(opts: SandboxExecOptions): string[] {
     }
   }
 
-  for (const extra of opts.readOnlyMounts ?? []) {
-    if (fs.existsSync(extra.host)) {
-      args.push('--ro-bind', path.resolve(extra.host), extra.guest);
-    }
-  }
-
   args.push(
     '--proc', '/proc',
     '--dev', '/dev',
     '--tmpfs', '/tmp',
     '--tmpfs', '/var/tmp',
     '--bind', path.resolve(opts.workspaceDir), '/workspace',
+    ...(opts.readOnlyMounts ?? []).filter((m) => fs.existsSync(m.host)).flatMap((m) => ['--ro-bind', path.resolve(m.host), `/workspace/${m.guest}`]),
     '--chdir', '/workspace',
     '--clearenv',
-    '--setenv', 'PATH', process.env.PATH ?? '/run/current-system/sw/bin:/usr/bin:/bin',
+    '--setenv', 'PATH', sandboxPath(opts.command),
     '--setenv', 'HOME', '/tmp',
     '--setenv', 'TMPDIR', '/tmp',
-    '--setenv', 'CONCLAVE_SANDBOX', '1',
-    '--setenv', 'CONCLAVE_OFFLINE_ONLY', '1',
+    '--setenv', 'CI', '1',
+    '--setenv', 'NO_COLOR', '1',
     '--',
     opts.command,
     ...opts.args,
@@ -374,102 +283,138 @@ function buildBwrapArgs(opts: SandboxExecOptions): string[] {
   return args;
 }
 
+/**
+ * macOS containment through `sandbox-exec`. Apple marks the tool deprecated but
+ * ships it, and other coding agents rely on it. Later rules win.
+ */
+export function buildSeatbeltProfile(opts: { workspace: string; tmp: string; home: string; hostTmp: string; readable: string[]; allowNetwork?: boolean }): string {
+  const q = (p: string) => JSON.stringify(p);
+  return [
+    '(version 1)',
+    '(allow default)',
+    ...(opts.allowNetwork ? [] : ['(deny network*)']),
+    '(deny file-write*)',
+    `(deny file-read-data (subpath ${q(opts.home)}) (subpath ${q(opts.hostTmp)}))`,
+    ...opts.readable.map((p) => `(allow file-read* (subpath ${q(p)}))`),
+    `(allow file-read* file-write* (subpath ${q(opts.workspace)}) (subpath ${q(opts.tmp)}))`,
+    '(allow file-write* (literal "/dev/null") (literal "/dev/tty") (literal "/dev/stdout") (literal "/dev/stderr"))',
+  ].join('\n');
+}
+
+function runtimePrefix(command: string): string[] {
+  if (!path.isAbsolute(command) || !fs.existsSync(command)) return [];
+  const dir = path.dirname(fs.realpathSync(command));
+  const prefix = path.basename(dir) === 'bin' ? path.dirname(dir) : dir;
+  return prefix === '/' || prefix === os.homedir() ? [dir] : [prefix];
+}
+
+async function runInSeatbelt(options: SandboxExecOptions): Promise<BoundedSpawnResult> {
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'conclave-tmp-')));
+  const workspace = fs.realpathSync(options.workspaceDir);
+  const links: string[] = [];
+  try {
+    for (const mount of options.readOnlyMounts ?? []) {
+      const link = path.join(workspace, mount.guest);
+      if (!fs.existsSync(mount.host) || fs.existsSync(link)) continue;
+      fs.symlinkSync(fs.realpathSync(mount.host), link);
+      links.push(link);
+    }
+    const profile = buildSeatbeltProfile({
+      workspace,
+      tmp,
+      home: fs.realpathSync(os.homedir()),
+      hostTmp: fs.realpathSync(os.tmpdir()),
+      readable: [...runtimePrefix(options.command), ...(options.readOnlyMounts ?? []).filter((m) => fs.existsSync(m.host)).map((m) => fs.realpathSync(m.host))],
+      allowNetwork: options.allowNetwork,
+    });
+    return await spawnBoundedSubprocess('/usr/bin/sandbox-exec', ['-p', profile, options.command, ...options.args], {
+      cwd: workspace,
+      env: { PATH: sandboxPath(options.command), HOME: tmp, TMPDIR: tmp, CI: '1', NO_COLOR: '1', LANG: 'en_US.UTF-8' },
+      timeoutMs: options.timeoutMs ?? 30_000,
+      signal: options.signal,
+    });
+  } finally {
+    for (const link of links) fs.rmSync(link, { force: true });
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+export function platformContainment(platform: NodeJS.Platform = process.platform): ContainmentKind {
+  return platform === 'linux' ? 'bubblewrap' : platform === 'darwin' ? 'seatbelt' : 'none';
+}
+
+/** Run a command with no network, no view of the home folder, and writes limited to the workspace. */
 export async function runInSandbox(options: SandboxExecOptions): Promise<BoundedSpawnResult> {
-  const bwrapArgs = buildBwrapArgs(options);
-  return spawnBoundedSubprocess('bwrap', bwrapArgs, {
+  const kind = platformContainment();
+  if (kind === 'seatbelt') return runInSeatbelt(options);
+  if (kind === 'none') throw new Error('No containment is available on this operating system.');
+  for (const mount of options.readOnlyMounts ?? []) {
+    if (fs.existsSync(mount.host)) fs.mkdirSync(path.join(options.workspaceDir, mount.guest), { recursive: true });
+  }
+  return spawnBoundedSubprocess('bwrap', buildBwrapArgs(options), {
     cwd: options.workspaceDir,
-    env: { PATH: process.env.PATH ?? '/run/current-system/sw/bin:/usr/bin:/bin' },
+    env: { PATH: process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin' },
     timeoutMs: options.timeoutMs ?? 30_000,
     signal: options.signal,
   });
 }
 
+let cachedReport: Promise<SandboxVerificationReport> | null = null;
+
+/** The containment self-test, once per process: it cannot change while we run. */
+export function containment(): Promise<SandboxVerificationReport> {
+  return (cachedReport ??= verifySandboxContainment());
+}
+
 /**
- * Empirically proves the local bwrap containment boundary blocks:
- * 1. Host filesystem writes outside `/workspace`
- * 2. Reading host home / credential directories (`$HOME`)
- * 3. Outbound network connections (`--unshare-net`)
+ * Prove the boundary instead of assuming it: a probe inside the sandbox tries to
+ * write outside, read the host's temp and home folders, and open a connection.
  */
 export async function verifySandboxContainment(nodeExecutable = process.execPath): Promise<SandboxVerificationReport> {
-  const tmpWork = fs.mkdtempSync(path.join(os.tmpdir(), 'conclave-bwrap-work-'));
-  const hostProbeFile = path.join(os.tmpdir(), `conclave-host-probe-${process.pid}-${Date.now()}.txt`);
-  const checks: Array<{ name: string; passed: boolean; detail: string }> = [];
-
+  const kind = platformContainment();
+  if (kind === 'none') {
+    return { kind, verified: false, checks: [{ name: 'available', passed: false, detail: `No containment for ${process.platform}. Use WSL2 on Windows.` }] };
+  }
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'conclave-probe-'));
+  const canary = path.join(fs.realpathSync(os.tmpdir()), `conclave-canary-${process.pid}-${Date.now()}.txt`);
   try {
-    fs.writeFileSync(hostProbeFile, 'HOST_SECRET_CANARY', { mode: 0o600 });
-    const homeDir = os.homedir();
-
-    const probeScript = `
+    fs.writeFileSync(canary, 'canary', { mode: 0o600 });
+    const probe = `
       const fs = require('node:fs');
       const net = require('node:net');
-      const out = { workspaceWrite: false, hostWriteBlocked: false, hostReadBlocked: false, homeBlocked: false, netBlocked: false };
-      try { fs.writeFileSync('/workspace/ok.txt', 'ok'); out.workspaceWrite = true; } catch {}
-      try { fs.writeFileSync('/etc/conclave-escape-test', 'x'); } catch { out.hostWriteBlocked = true; }
-      try { fs.readFileSync(${JSON.stringify(hostProbeFile)}, 'utf8'); } catch { out.hostReadBlocked = true; }
-      try { fs.readdirSync(${JSON.stringify(homeDir)}); } catch { out.homeBlocked = true; }
-      const sock = net.createConnection({ host: '1.1.1.1', port: 443, timeout: 1500 });
-      sock.on('connect', () => { sock.destroy(); console.log(JSON.stringify(out)); });
-      sock.on('error', () => { out.netBlocked = true; console.log(JSON.stringify(out)); });
-      sock.on('timeout', () => { sock.destroy(); out.netBlocked = true; console.log(JSON.stringify(out)); });
-    `;
-
-    const res = await runInSandbox({
-      workspaceDir: tmpWork,
-      command: nodeExecutable,
-      args: ['-e', probeScript],
-      timeoutMs: 10_000,
-      allowNetwork: false,
-    });
-
-    if (res.exitCode !== 0) {
-      return {
-        bwrapAvailable: false,
-        verified: false,
-        checks: [
-          {
-            name: 'bwrap_exec',
-            passed: false,
-            detail: `bwrap exited ${res.exitCode}: ${sanitizeDiagnostics(res.stderr).slice(0, 200)}`,
-          },
-        ],
+      const blocked = (f) => { try { f(); return false; } catch { return true; } };
+      const out = {
+        write: !blocked(() => fs.writeFileSync('ok.txt', 'ok')),
+        hostWrite: blocked(() => fs.writeFileSync(${JSON.stringify(`${canary}.escape`)}, 'x')) || !fs.existsSync(${JSON.stringify(canary)}),
+        hostRead: blocked(() => fs.readFileSync(${JSON.stringify(canary)}, 'utf8')),
+        home: blocked(() => fs.readdirSync(${JSON.stringify(os.homedir())})),
+        net: false,
       };
+      const done = () => { console.log(JSON.stringify(out)); process.exit(0); };
+      const sock = net.createConnection({ host: '1.1.1.1', port: 443, timeout: 1500 });
+      sock.on('connect', done);
+      sock.on('error', () => { out.net = true; done(); });
+      sock.on('timeout', () => { out.net = true; done(); });
+    `;
+    const res = await runInSandbox({ workspaceDir: work, command: nodeExecutable, args: ['-e', probe], timeoutMs: 10_000 });
+    if (res.exitCode !== 0) {
+      return { kind, verified: false, checks: [{ name: 'starts', passed: false, detail: sanitizeDiagnostics(res.stderr).slice(0, 300) || `exit ${res.exitCode}` }] };
     }
-
-    const parsed = JSON.parse(res.stdout.trim()) as {
-      workspaceWrite: boolean;
-      hostWriteBlocked: boolean;
-      hostReadBlocked: boolean;
-      homeBlocked: boolean;
-      netBlocked: boolean;
-    };
-
-    checks.push(
-      { name: 'workspace_write', passed: parsed.workspaceWrite, detail: 'Writable private /workspace inside sandbox' },
-      { name: 'host_write_blocked', passed: parsed.hostWriteBlocked, detail: 'Read-only host mounts reject writes' },
-      { name: 'host_tmp_canary_blocked', passed: parsed.hostReadBlocked, detail: 'Private /tmp hides host tmp files' },
-      { name: 'host_home_credentials_blocked', passed: parsed.homeBlocked, detail: 'Host $HOME and credential stores unmounted' },
-      { name: 'network_isolated', passed: parsed.netBlocked, detail: 'Network namespace blocks outbound TCP' },
-    );
-
-    return {
-      bwrapAvailable: true,
-      verified: checks.every((c) => c.passed),
-      checks,
-    };
+    const seen = JSON.parse(res.stdout.trim()) as Record<'write' | 'hostWrite' | 'hostRead' | 'home' | 'net', boolean>;
+    const escaped = fs.existsSync(`${canary}.escape`);
+    const checks = [
+      { name: 'workspace is writable', passed: seen.write, detail: 'Generated code can write in its own folder' },
+      { name: 'host writes blocked', passed: seen.hostWrite && !escaped, detail: 'It cannot write anywhere else' },
+      { name: 'host temp files hidden', passed: seen.hostRead, detail: 'It cannot read other temp files' },
+      { name: 'home folder hidden', passed: seen.home, detail: 'It cannot read your home folder' },
+      { name: 'network blocked', passed: seen.net, detail: 'It cannot open connections' },
+    ];
+    return { kind, verified: checks.every((c) => c.passed), checks };
   } catch (err) {
-    return {
-      bwrapAvailable: false,
-      verified: false,
-      checks: [
-        {
-          name: 'bwrap_available',
-          passed: false,
-          detail: err instanceof Error ? sanitizeDiagnostics(err.message) : String(err),
-        },
-      ],
-    };
+    return { kind, verified: false, checks: [{ name: 'available', passed: false, detail: err instanceof Error ? sanitizeDiagnostics(err.message) : String(err) }] };
   } finally {
-    fs.rmSync(tmpWork, { recursive: true, force: true });
-    fs.rmSync(hostProbeFile, { force: true });
+    fs.rmSync(work, { recursive: true, force: true });
+    fs.rmSync(canary, { force: true });
+    fs.rmSync(`${canary}.escape`, { force: true });
   }
 }

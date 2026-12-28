@@ -11,7 +11,7 @@ import {
   type SourceHealth,
   type UnresolvedAlias,
 } from '../types.js';
-import { CANONICAL_MODELS, makeProfileKey, resolveModelIdentity } from './identity.js';
+import { describeCanonicalModel, makeProfileKey, resolveModelIdentity } from './identity.js';
 
 export interface ScoringConfig {
   priorMean: number;
@@ -44,8 +44,6 @@ const SOURCE_AUTHORITY_RANK: Record<string, number> = {
   seal: 80,
   artificial_analysis: 85,
 };
-
-const CANONICAL_LOOKUP = new Map(CANONICAL_MODELS.map((m) => [m.canonicalId, m]));
 
 export function normalizeObservationScore(
   obs: Observation,
@@ -188,7 +186,7 @@ export function buildRadarSnapshot(params: {
   const models: ModelRadarProfile[] = [];
 
   for (const [key, bucket] of grouped.entries()) {
-    const meta = CANONICAL_LOOKUP.get(bucket.canonicalModelId);
+    const meta = describeCanonicalModel(bucket.canonicalModelId);
     const displayName = meta?.displayName ?? bucket.canonicalModelId;
     const lab = meta?.lab ?? bucket.observations[0]?.lab ?? 'Unknown';
     const release = meta?.release ?? 'unknown';
@@ -423,5 +421,117 @@ export function scoreModelForVector(
     observedCoverage: Number(covSum.toFixed(3)),
     matchedKey: profile.key,
     effortMismatch,
+  };
+}
+
+const EFFORT_POSITION: Partial<Record<EffortLevel, number>> = { none: 0, low: 1, medium: 2, high: 3, xhigh: 4, max: 5 };
+
+/** How much an observation made at one effort says about another. */
+export function effortRelevance(observed: EffortLevel, requested: EffortLevel): number {
+  if (observed === requested) return 1;
+  const a = EFFORT_POSITION[observed];
+  const b = EFFORT_POSITION[requested];
+  // Leaderboards that omit the effort usually ran the vendor's default or better.
+  if (a === undefined || b === undefined) return 0.7;
+  return Math.pow(0.65, Math.abs(a - b));
+}
+
+export interface PooledScore {
+  score: number;
+  uncertainty: number;
+  coverage: number;
+  observationCount: number;
+  latestObservedDate: string | null;
+  topEvidence: Array<{ benchmark: string; sourceId: string; rawScore: number; observedDate: string | null; effort: EffortLevel }>;
+}
+
+/**
+ * Score one release at one effort for a weighted capability vector, pooling
+ * every observation of that release across efforts with a distance discount.
+ *
+ * Looking up only the exact-effort profile made sparse profiles shrink to the
+ * prior and lose to the same model's better-covered ones (audit A9).
+ */
+export function scorePooled(
+  snapshot: RadarSnapshot | null,
+  canonicalModelId: string | null,
+  requestedEffort: EffortLevel,
+  weights: Record<string, number>,
+  cfg: ScoringConfig = DEFAULT_SCORING_CONFIG,
+): PooledScore {
+  const entries = Object.entries(weights).filter(([, w]) => w > 0);
+  const totalW = entries.reduce((acc, [, w]) => acc + w, 0) || 1;
+  const profiles =
+    snapshot && canonicalModelId ? snapshot.models.filter((m) => m.canonicalModelId === canonicalModelId) : [];
+
+  let score = 0;
+  let variance = 0;
+  let coverage = 0;
+  let observationCount = 0;
+  let latest: string | null = null;
+  const evidence: Array<PooledScore['topEvidence'][number] & { w: number }> = [];
+
+  for (const [cap, weight] of entries) {
+    // One benchmark run at five efforts is one signal seen five times, so each
+    // benchmark contributes a single effort-weighted mean, not five votes.
+    const byBenchmark = new Map<string, { w: number; wy: number; maxW: number }>();
+    for (const profile of profiles) {
+      const cs = (profile.capabilities as Record<string, CapabilityScore | undefined>)[cap];
+      if (!cs) continue;
+      const relevance = effortRelevance(profile.effort, requestedEffort);
+      for (const c of cs.contributions) {
+        const w = c.effectiveWeight * relevance;
+        const key = `${c.sourceId}|${c.benchmarkName}`;
+        const cell = byBenchmark.get(key) ?? { w: 0, wy: 0, maxW: 0 };
+        cell.w += w;
+        cell.wy += w * c.normalizedScore;
+        cell.maxW = Math.max(cell.maxW, w);
+        byBenchmark.set(key, cell);
+        observationCount++;
+        if (c.observedDate && (!latest || c.observedDate > latest)) latest = c.observedDate;
+        evidence.push({
+          benchmark: c.benchmarkName,
+          sourceId: c.sourceId,
+          rawScore: c.rawScore,
+          observedDate: c.observedDate,
+          effort: profile.effort,
+          w: w * (weight / totalW),
+        });
+      }
+    }
+    let wSum = 0;
+    let wySum = 0;
+    for (const cell of byBenchmark.values()) {
+      wSum += cell.maxW;
+      wySum += cell.maxW * (cell.wy / cell.w);
+    }
+    const mean = (wySum + cfg.priorStrength * cfg.priorMean) / (wSum + cfg.priorStrength);
+    let spread = 0;
+    if (byBenchmark.size > 1) {
+      const m = wySum / wSum;
+      for (const cell of byBenchmark.values()) spread += cell.maxW * (cell.wy / cell.w - m) ** 2;
+      spread /= wSum * byBenchmark.size;
+    }
+    const share = weight / totalW;
+    score += share * mean;
+    // Capabilities of one model are correlated, so errors add linearly.
+    variance += share * Math.sqrt(cfg.priorStd ** 2 / (1 + wSum) + spread);
+    coverage += share * (wSum / (wSum + cfg.priorStrength));
+  }
+
+  const seen = new Set<string>();
+  const topEvidence = evidence
+    .sort((a, b) => b.w - a.w)
+    .filter((e) => (seen.has(e.benchmark) ? false : (seen.add(e.benchmark), true)))
+    .slice(0, 3)
+    .map(({ w: _w, ...rest }) => rest);
+
+  return {
+    score: Number(score.toFixed(2)),
+    uncertainty: Number(Math.min(35, variance).toFixed(2)),
+    coverage: Number(coverage.toFixed(3)),
+    observationCount,
+    latestObservedDate: latest,
+    topEvidence,
   };
 }

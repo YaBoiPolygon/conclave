@@ -260,6 +260,98 @@ export const CANONICAL_MODELS: CanonicalModelDef[] = [
   },
 ];
 
+/** Words that name a serving variant or a preview, never a model of its own. */
+const NOT_A_RELEASE = /^(preview|latest|exp|experimental|thinking|fast|turbo|beta|alpha|online|free)$/;
+
+const FAMILY_SHAPES: Array<{
+  regex: RegExp;
+  build: (m: RegExpMatchArray) => { slug: string; display: string; family: string; release: string; word?: string };
+  lab: string;
+  prefix: string;
+}> = [
+  {
+    // claude-sonnet-5-6, claude-sonnet-5.6, claude-opus-6
+    regex: /^claude-([a-z]+)-(\d{1,2})(?:[.-](\d{1,2}))?$/,
+    lab: 'Anthropic',
+    prefix: 'anthropic',
+    build: (m) => {
+      const release = m[3] ? `${m[2]}.${m[3]}` : m[2]!;
+      return { slug: `claude-${m[1]}-${release}`, display: `Claude ${title(m[1]!)} ${release}`, family: `claude-${m[1]}`, release, word: m[1] };
+    },
+  },
+  {
+    // gpt-6.2-sol, gpt-6-2-sol, gpt-7
+    regex: /^gpt-(\d{1,2})(?:[.-](\d{1,2}))?(?:-([a-z]+))?$/,
+    lab: 'OpenAI',
+    prefix: 'openai',
+    build: (m) => {
+      const release = m[2] ? `${m[1]}.${m[2]}` : m[1]!;
+      const word = m[3];
+      return {
+        slug: `gpt-${release}${word ? `-${word}` : ''}`,
+        display: `GPT-${release}${word ? ` ${title(word)}` : ''}`,
+        family: word ? `gpt-${word}` : 'gpt',
+        release,
+        word,
+      };
+    },
+  },
+  {
+    // gemini-5-xenon, gemini-3.5-pro
+    regex: /^gemini-(\d{1,2})(?:[.-](\d{1,2}))?-([a-z]+)$/,
+    lab: 'Google DeepMind',
+    prefix: 'google',
+    build: (m) => {
+      const release = m[2] ? `${m[1]}.${m[2]}` : m[1]!;
+      return { slug: `gemini-${release}-${m[3]}`, display: `Gemini ${release} ${title(m[3]!)}`, family: `gemini-${m[3]}`, release, word: m[3] };
+    },
+  },
+  {
+    regex: /^grok-(\d{1,2})(?:[.-](\d{1,2}))?$/,
+    lab: 'xAI',
+    prefix: 'xai',
+    build: (m) => {
+      const release = m[2] ? `${m[1]}.${m[2]}` : m[1]!;
+      return { slug: `grok-${release}`, display: `Grok ${release}`, family: 'grok', release };
+    },
+  },
+];
+
+function title(word: string): string {
+  return word.charAt(0).toUpperCase() + word.slice(1);
+}
+
+/**
+ * Identity for releases newer than the registry above. Only a name that matches
+ * a lab's naming shape EXACTLY gets one: any extra word ("experimental",
+ * "distill", a parameter count) leaves the label unresolved.
+ */
+export function deriveStructuralIdentity(normalized: string): CanonicalModelDef | null {
+  for (const shape of FAMILY_SHAPES) {
+    const m = normalized.match(shape.regex);
+    if (!m) continue;
+    const built = shape.build(m);
+    if (built.word && NOT_A_RELEASE.test(built.word)) return null;
+    return {
+      canonicalId: `${shape.prefix}/${built.slug}`,
+      displayName: built.display,
+      lab: shape.lab,
+      family: built.family,
+      release: built.release,
+      aliases: [],
+    };
+  }
+  return null;
+}
+
+/** Metadata for a canonical ID, from the registry or its own structure. */
+export function describeCanonicalModel(canonicalId: string): CanonicalModelDef | null {
+  return (
+    CANONICAL_MODELS.find((m) => m.canonicalId === canonicalId) ??
+    deriveStructuralIdentity(canonicalId.replace(/^[a-z0-9_-]+\//, ''))
+  );
+}
+
 const EFFORT_PATTERNS: Array<{ regex: RegExp; effort: EffortLevel }> = [
   { regex: /(?:[_\-\s(]|^)xhigh(?:\)|$)/i, effort: 'xhigh' },
   { regex: /(?:[_\-\s(]|^)extra[\s_-]?high(?:\)|$)/i, effort: 'xhigh' },
@@ -417,6 +509,20 @@ export function resolveModelIdentity(
         similarity: 1,
       };
     }
+  }
+
+  const derived = deriveStructuralIdentity(rawNormalized);
+  if (derived) {
+    return {
+      canonicalId: derived.canonicalId,
+      displayName: derived.displayName,
+      lab: derived.lab,
+      release: derived.release,
+      effort,
+      exactMatch: true,
+      suggestedCanonicalId: null,
+      similarity: 1,
+    };
   }
 
   // Compute fuzzy suggestion ONLY (never auto-merged!)

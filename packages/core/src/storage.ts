@@ -12,9 +12,11 @@ export interface ConclavePaths {
   radarHistoryPath: string;
   radarHealthPath: string;
   runsDir: string;
-  quotaDir: string;
-  quotaLedgerPath: string;
-  replayDir: string;
+  catalogPath: string;
+  preferencesPath: string;
+  usagePath: string;
+  auditPath: string;
+  versionPath: string;
 }
 
 export function resolveConclaveHome(overrideHome?: string): string {
@@ -35,9 +37,11 @@ export function getConclavePaths(overrideHome?: string): ConclavePaths {
     radarHistoryPath: path.join(radarDir, 'history.jsonl'),
     radarHealthPath: path.join(radarDir, 'health.json'),
     runsDir: path.join(home, 'runs'),
-    quotaDir: path.join(home, 'quota'),
-    quotaLedgerPath: path.join(home, 'quota', 'ledger.json'),
-    replayDir: path.join(home, 'replay'),
+    catalogPath: path.join(home, 'catalog.json'),
+    preferencesPath: path.join(home, 'preferences.json'),
+    usagePath: path.join(home, 'usage.json'),
+    auditPath: path.join(home, 'audit.jsonl'),
+    versionPath: path.join(home, 'version.json'),
   };
 }
 
