@@ -26,6 +26,7 @@ jobs:
     timeout-minutes: 20
     env:
       CONCLAVE_OFFLINE_ONLY: '1'
+      CONCLAVE_REQUIRE_SANDBOX: '1'
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -45,8 +46,10 @@ jobs:
       - run: npm test
         if: ${{ !cancelled() }}
       - name: The benchmark graders accept their reference solutions
+        if: ${{ !cancelled() }}
         run: npx tsx bench/run.ts self-test
       - name: Install into an empty home, check it, uninstall
+        if: ${{ !cancelled() }}
         run: |
           npm pack -w conclave-t3 --pack-destination "$RUNNER_TEMP"
           export HOME="$(mktemp -d)"

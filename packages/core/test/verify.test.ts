@@ -39,6 +39,10 @@ describe.skipIf(!browser)('web checks in a real browser', () => {
 });
 
 const box = await containment();
+// Skipping is fine on a computer without a sandbox. In CI it would hide a broken one.
+it.runIf(process.env.CONCLAVE_REQUIRE_SANDBOX)('has a sandbox that passes its own test', () => {
+  expect(box, JSON.stringify(box)).toMatchObject({ verified: true });
+});
 describe.skipIf(!box.verified)(`running generated code inside ${box.kind}`, () => {
   const options = { allowUncontained: false };
   it('proves its own boundary', () => {

@@ -279,7 +279,8 @@ function buildBwrapArgs(opts: SandboxExecOptions): string[] {
 
 /**
  * macOS containment through `sandbox-exec`. Apple marks the tool deprecated but
- * ships it, and other coding agents rely on it. Later rules win.
+ * ships it, and other coding agents rely on it. Later rules win, but only among rules
+ * for the same operation: `allow file-read*` does not undo `deny file-read-data`.
  */
 export function buildSeatbeltProfile(opts: { workspace: string; tmp: string; home: string; hostTmp: string; readable: string[]; allowNetwork?: boolean }): string {
   const q = (p: string) => JSON.stringify(p);
@@ -291,8 +292,8 @@ export function buildSeatbeltProfile(opts: { workspace: string; tmp: string; hom
     `(deny file-read-data (subpath ${q(opts.home)}) (subpath ${q(opts.hostTmp)}) (subpath "/private/tmp"))`,
     // Names of temp files only, not their content.
     `(allow file-read-data (literal ${q(opts.hostTmp)}))`,
-    ...opts.readable.map((p) => `(allow file-read* (subpath ${q(p)}))`),
-    `(allow file-read* file-write* (subpath ${q(opts.workspace)}) (subpath ${q(opts.tmp)}))`,
+    ...opts.readable.map((p) => `(allow file-read* file-read-data (subpath ${q(p)}))`),
+    `(allow file-read* file-read-data file-write* (subpath ${q(opts.workspace)}) (subpath ${q(opts.tmp)}))`,
     '(allow file-write* (literal "/dev/null") (literal "/dev/tty") (literal "/dev/stdout") (literal "/dev/stderr"))',
   ].join('\n');
 }

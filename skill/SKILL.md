@@ -23,6 +23,8 @@ If the request depends on this chat ("fix that bug"), add the facts a newcomer n
 
 ## The loop
 
+If your tools load on demand, load `conclave_*`, `delegate_task`, `task_status`, `orchestrator_capabilities`, `html_render` and your question tool first.
+
 Repeat until `type` is `final` or `pause`:
 
 1. If the action has a `card`, call T3's `html_render` with its `path`, `title` and `height`. Do not preview, read or describe it.

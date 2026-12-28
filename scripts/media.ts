@@ -64,5 +64,7 @@ for (const card of cards) {
 }
 await browser.close();
 fs.writeFileSync(path.join(dir, 'list.txt'), `${list.join('\n')}\nfile '${path.join(dir, `${String(list.length - 1).padStart(3, '0')}.png`)}'\n`);
-execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', path.join(dir, 'list.txt'), '-vf', 'fps=20,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=none:diff_mode=rectangle', path.join(out, 'run.gif')]);
+execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', path.join(dir, 'list.txt'), '-vf', 'fps=20,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=none:diff_mode=rectangle', path.join(dir, 'run.gif')]);
+// Only a finished file replaces the old one.
+fs.copyFileSync(path.join(dir, 'run.gif'), path.join(out, 'run.gif'));
 fs.rmSync(dir, { recursive: true });
