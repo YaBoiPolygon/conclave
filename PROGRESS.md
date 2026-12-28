@@ -1,27 +1,14 @@
-# Conclave Progress Checkpoint — Final Handback
+# Progress
 
-- **Current Phase:** **ALL PHASES COMPLETE (0–8)** — Shipped, verified, documented, and live-benchmarked
-- **Repository:** `https://github.com/YaBoiPolygon/conclave` (`main`)
-- **Live-Check Status:**
-  - **Live Benchmark Radar (`radar-2026-12-25T02-15-24-584Z`):** 5 live sources verified (`epoch`, `livebench`, `openrouter`, `swebench`, `openlm` — 644 canonical deduplicated observations, 4 cross-site mirrors merged, 489 OpenRouter catalog entries separated from scores, 125 `(model, effort)` profiles, 120 unresolved aliases surfaced transparently).
-  - **OS Sandbox (`bwrap 0.13.1`):** All 5 empirical containment probes passed (`workspace_write`, `host_write_blocked`, `host_tmp_canary_blocked`, `host_home_credentials_blocked`, `network_isolated`).
-  - **Live Paired Benchmark Pilot (`bench/results/2026-12-25-live/`, `n = 4`, strictly `LIVE` provenance):**
-    - `B1: Single Strongest (1-shot, gpt-6-astra)`: **3/4** (`75.0%`, Wilson 95% CI `[30–95%]`), mean score `93.8`, `1.0` calls, `54.1s` (failed `web-ecommerce-storefront-v1` on a real `axe-core` `label-content-name-mismatch` WCAG violation).
-    - `B2: Alt-Lab Frontier (1-shot, gemini-helium-high)`: **4/4** (`100.0%`, Wilson 95% CI `[51–100%]`), mean score `100.0`, `1.0` calls, `60.7s`.
-    - `B3: Matched Self-Refine (gpt-6-astra × 2)`: **4/4** (`100.0%`, Wilson 95% CI `[51–100%]`), mean score `100.0`, `2.0` calls, `106.1s` (`323.4s` on storefront).
-    - `Conclave Team (Cross-Lab + Verify)`: **4/4** (`100.0%`, Wilson 95% CI `[51–100%]`), mean score `100.0`, `2.8` calls, `120.2s` (`178.8s` on storefront — 45% faster than B3; dynamically routed across all 3 frontier labs: OpenAI `codex-cli`, Google DeepMind `agy-cli`, and Anthropic `claude-cli` automatically re-entering after its persisted 5h cooldown cleared at `03:20Z`).
-    - Paired outcomes vs baselines: `1 win / 3 ties / 0 losses` (`+6.3 pts`, bootstrap 95% CI `[0.0, 18.8]`) vs B1; `0 / 4 / 0` ties vs B2 and B3 (`n = 4` ceiling effect reported honestly).
-  - **10-Prompt Diverse Dry-Run Audit (`0` model calls):** Verified dynamic radar-driven routing across coding, debugging, web app, math, exam, research, RFC writing, UI design tokens, OpenSCAD 3D CAD, and SQLite sync architecture — all 3 labs dynamically selected with 100% cross-lab critique enforcement and `LOCAL VERIFIER (0 model calls)`.
-  - **Visual Media & Inspection (`docs/media/`):** Captured and visually inspected `run-desktop.png`, `radar-desktop.png`, `bench-desktop.png`, `history-desktop.png` (`1280×800`), `mobile-run.png` (`390×844`, `0px` horizontal overflow; also `0px` at `1920×1080`), compact `demo.gif` (`830 KB`, 9 frames), and `social-preview.png` (`1280×640`).
-- **Consumed Call Budget (Nightly Ceilings: 30 Claude / 30 Codex / 80 agy):**
-  - Claude (`claude-cli`): `3 / 30`
-  - Codex (`codex-cli`): `26 / 30`
-  - Agy (`agy-cli`): `13 / 80` (`agy:gemini` 5h remained at `21%`, strictly above the `15%` safety floor; `agy:3p` remained safely blocked at `0%`)
-  - Remote paid APIs (`openrouter-api`, `openai-compat-api`): `0` (disabled by default)
-- **Verification Gates:**
-  - Offline test suite (`CONCLAVE_OFFLINE_ONLY=1 npm test`): `30/30` Vitest tests passed across 7 suites (including real Nix Chromium + Playwright + `axe-core` and real stdio MCP subprocess round-trip).
-  - Lint (`npm run lint`) & strict TypeScript (`npm run typecheck`): `0` errors.
-  - Secret hygiene (`npm run secret-scan` + full git history scan): `0` findings.
-  - Clean-clone quickstart gate & GitHub Actions CI: verified after Milestone 6 push.
-  - Note on `atlas_log_add`: Not present in available MCP tools in this session.
-- **Known Failures:** None.
+State of the 2.0 work on branch `v2`, 2026-12-28. Decisions are in [DECISIONS.md](DECISIONS.md), known faults in [CRITIQUE.md](CRITIQUE.md).
+
+| Milestone | State |
+|---|---|
+| M1 Engine, protocol, accounts | Done |
+| M2 Routing, usage, limits | Done. The quality floor for Spread is a starting value until the benchmark has run. |
+| M3 Cards and chat flow | Done, inspected at 728 and 360 px in both themes |
+| M4 Install, doctor, uninstall | Done on Linux. macOS runs in CI and has two open failures. |
+| M5 Docs and media | Mostly done. The GIF needs to be made again. |
+| M6 Live runs in T3 Code | In progress |
+| M7 Benchmark | Tasks and graders are ready. No live result yet. |
+| M8 Reviews by other labs, release | Not started |

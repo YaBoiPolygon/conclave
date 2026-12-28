@@ -15,6 +15,7 @@
  *   council       what the Balanced run delivered
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
@@ -304,7 +305,7 @@ if (command === 'new') {
 } else if (command === 'self-test') {
   // The graders accept every reference solution.
   for (const id of rest.length ? rest : allTasks().filter((x) => kindOf(x) !== 'web')) {
-    const ref = path.join(SUITE, id, 'reference.mjs'), box = fs.mkdtempSync(path.join(HOME, 'ref-'));
+    const ref = path.join(SUITE, id, 'reference.mjs'), box = fs.mkdtempSync(path.join(os.tmpdir(), 'conclave-ref-'));
     if (fs.existsSync(ref)) fs.copyFileSync(ref, path.join(box, 'solution.mjs'));
     const truth = kindOf(id) === 'answer' ? String(((await import(pathToFileURL(path.join(SUITE, id, 'truth.mjs')).href)) as { default: () => string }).default()) : null;
     const g = await grade(id, box, { finalAnswer: truth });

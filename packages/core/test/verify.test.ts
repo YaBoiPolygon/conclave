@@ -46,7 +46,7 @@ describe.skipIf(!box.verified)(`running generated code inside ${box.kind}`, () =
   });
   it('runs tests and reports the failure text', { timeout: 60_000 }, async () => {
     const ok = await verifyCode(tree({ 'sum.mjs': 'export const sum=(a,b)=>a+b;', 'test.mjs': "import {sum} from './sum.mjs'; if (sum(1,2)!==3) process.exit(1);" }), options);
-    expect(ok.find((c) => c.id === 'tests')).toMatchObject({ status: 'passed', basis: 'author' });
+    expect(ok.find((c) => c.id === 'tests'), JSON.stringify(ok)).toMatchObject({ status: 'passed', basis: 'author' });
     const bad = await verifyCode(tree({ 'test.mjs': "throw new Error('wrong sum')" }), options);
     expect(bad.find((c) => c.id === 'tests')).toMatchObject({ status: 'failed' });
     expect(bad.find((c) => c.id === 'tests')!.summary).toContain('wrong sum');
@@ -57,7 +57,7 @@ describe.skipIf(!box.verified)(`running generated code inside ${box.kind}`, () =
     const test = "import {sum} from './sum.js'; import assert from 'node:assert'; import t from 'node:test'; t('sum',()=>assert.equal(sum(2,2),4));";
     const fixed = { ...old, 'sum.js': 'export const sum=(a,b)=>a+b;', 'sum.test.js': test };
     const good = await verifyChange({ changedDir: tree(fixed), baseDir: tree(old), files: ['sum.js', 'sum.test.js'], isFix: true, options });
-    expect(good.map((c) => [c.id, c.status])).toEqual([['tests', 'passed'], ['regression', 'passed']]);
+    expect(good.map((c) => [c.id, c.status]), JSON.stringify(good)).toEqual([['tests', 'passed'], ['regression', 'passed']]);
     const useless = { ...fixed, 'sum.test.js': test.replace('assert.equal(sum(2,2),4)', 'assert.ok(sum)') };
     const weak = await verifyChange({ changedDir: tree(useless), baseDir: tree(old), files: ['sum.js', 'sum.test.js'], isFix: true, options });
     expect(weak.find((c) => c.id === 'regression')!.status).toBe('failed');

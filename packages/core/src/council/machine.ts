@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { RadarSnapshot } from '../types.js';
+import { inferLabFromLabel, resolveModelIdentity } from '../radar/identity.js';
 import { ensureDir, sha256Hex, writeFileAtomic } from '../storage.js';
 import {
   CHILD_MARKER,
@@ -284,8 +285,11 @@ export class Council {
   async report(runId: string, reports: Array<{ actionId: string; result: unknown }>): Promise<Action> {
     await withRun(this.home, runId, async () => {
       const run = loadRun(this.home, runId);
-      for (const r of reports) await this.accept(run, r.actionId, r.result);
-      saveRun(this.home, run, this.now());
+      // Saved one by one: a bad report must not lose the good ones before it.
+      for (const r of reports) {
+        await this.accept(run, r.actionId, r.result);
+        saveRun(this.home, run, this.now());
+      }
     });
     return this.next(runId);
   }
@@ -367,8 +371,9 @@ export class Council {
 
     const instance = str('providerInstanceId');
     const model = str('model');
-    if ((instance && instance !== attempt.target.accountId) || (model && model !== attempt.target.modelId)) {
-      audit(this.home, { event: 'allowlist.violation', runId: run.id, actionId, wantAccount: attempt.target.accountId, gotAccount: instance, wantModel: attempt.target.modelId, gotModel: model }, this.now());
+    const executed = str('executedModel');
+    if ((instance && instance !== attempt.target.accountId) || (model && model !== attempt.target.modelId) || (executed && isOtherModel(executed, attempt.target.modelId))) {
+      audit(this.home, { event: 'allowlist.violation', runId: run.id, actionId, wantAccount: attempt.target.accountId, gotAccount: instance, wantModel: attempt.target.modelId, gotModel: executed ?? model }, this.now());
       if (taskId) run.cancelTasks.push(taskId);
       this.cancelInFlight(run);
       run.status = 'failed';
@@ -383,7 +388,7 @@ export class Council {
     }
     if (taskId) attempt.taskId = taskId;
     attempt.childThreadId = str('childThreadId') ?? attempt.childThreadId;
-    attempt.executedModel = str('executedModel') ?? attempt.executedModel;
+    attempt.executedModel = executed ?? attempt.executedModel;
     attempt.attention = r.hasPendingQuestion ? 'question' : r.pendingApproval ? 'approval' : null;
 
     const over = ['completed', 'failed', 'cancelled', 'interrupted'].includes(status) && r.workState !== 'working' && r.workState !== 'waiting_for_children';
@@ -1428,6 +1433,7 @@ export class Council {
       return;
     }
     if (value === 'finish') {
+      this.cancelInFlight(run);
       for (const s of run.stages) if (s.state === 'pending') s.state = 'skipped';
       run.stop = null;
       run.status = 'running';
@@ -1578,6 +1584,14 @@ export class Council {
     const { of, probe } = await this.usageReader(accounts);
     return { catalog, coverage: coverageOf(accounts.filter((a) => a.usable)), probe, usageOf: of, candidates: candidatesFor };
   }
+}
+
+/** Providers report aliases and dated names, so only a known different model or lab counts as a swap. */
+export function isOtherModel(executed: string, wanted: string): boolean {
+  const [a, b] = [resolveModelIdentity(executed).canonicalId, resolveModelIdentity(wanted).canonicalId];
+  if (a !== null && b !== null) return a !== b;
+  const labs = [inferLabFromLabel(executed), inferLabFromLabel(wanted)];
+  return !labs.includes('Unknown') && labs[0] !== labs[1];
 }
 
 export function slug(prompt: string): string {

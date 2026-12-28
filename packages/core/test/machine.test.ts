@@ -100,6 +100,23 @@ describe('the brain does not trust the conductor', () => {
     expect(h.calls).toHaveLength(1);
   });
 
+  it('halts when T3 says another model did the work, and accepts an alias of the right one', async () => {
+    const swapped = host('singleAccount');
+    swapped.tamper = (r) => ({ ...r, executedModel: 'claude-haiku-5-5' });
+    expect(runOf(swapped, await swapped.run('eco: write a poem')).status).toBe('failed');
+    const alias = host('singleAccount');
+    alias.tamper = (r) => ({ ...r, executedModel: 'some-internal-alias' });
+    expect(runOf(alias, await alias.run('eco: write a poem')).status).toBe('done');
+  });
+
+  it('keeps the good results of a batch that also holds a bad report', async () => {
+    const h = host('singleAccount');
+    const a = isType(await h.follow(await h.start('eco: write a poem'), (x) => x.type === 'delegate'), 'delegate');
+    const good = { actionId: a.tasks[0]!.actionId, result: h.delegate(a.tasks[0]!.arguments) };
+    await expect(h.council.report(a.runId!, [good, { actionId: 'draft.9', result: { status: 'completed' } }])).rejects.toThrow(/Unknown actionId/);
+    expect(runOf(h, a).attempts[0]!.status).not.toBe('issued');
+  });
+
   it('needs the account in the report and refuses unknown actions', async () => {
     const h = host('singleAccount');
     const a = isType(await h.follow(await h.start('write a poem'), (x) => x.type === 'delegate'), 'delegate');
