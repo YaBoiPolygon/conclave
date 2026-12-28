@@ -13,7 +13,7 @@ The `conclave_*` tools decide everything. You carry out their actions, one after
 
 | The user says | Do |
 |---|---|
-| `/conclave <request>` | `conclave_start` with `request` (their words, unchanged) and `projectDir` |
+| `/conclave <request>` | `conclave_start` with `request` (their words, unchanged, a leading `eco:` or `max:` included) and `projectDir`. Leave its other fields out |
 | `/conclave plan: <request>` | the same; it shows a plan and spends nothing |
 | `/conclave resume` / `cancel` | `conclave_resume` / `conclave_cancel` |
 | `/conclave accounts` or `usage` | `conclave_accounts` |

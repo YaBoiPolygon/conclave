@@ -18,6 +18,8 @@ What we found when we tried to break Conclave 2.0, and what we did about it. **O
 |---|---|---|
 | On a slow or busy computer, browser checks ran out of time and were skipped. | P1 | Fixed: time limits follow the measured speed of the computer, and a timeout is tried again once. |
 | The tests of generated code failed inside the macOS sandbox, because macOS resolves the current folder by listing its parents. The first real macOS run in CI showed it. | P1 | Fixed: work runs in a copy below the temp folder, where only names can be listed. |
+| That fix was not enough: on macOS generated code still could not read its own files, because a deny on `file-read-data` beats a later allow on `file-read*`. CI looked fine since the tests skip without a working sandbox. | P1 | Fixed: reads are allowed under the same operation name, and CI fails when the sandbox does not pass its own test. |
+| Agents of other providers needed two things the skill did not say: T3 wants one capabilities call per chat before the first task, and tools that load on demand must be loaded first. | P2 | Fixed after live runs led by Codex, Claude and Antigravity. |
 
 | A live run said "Verified" after a repair, but the critic's browser test had passed before the repair too, so it proved nothing about the repaired bugs. (A test by hand showed they were fixed.) | P1 | Fixed: after a serious finding, only a check that failed before and passes now earns "Verified". Critics must also write a test that fails on what they report. |
 
