@@ -198,6 +198,10 @@ describe('reading the request', () => {
     ['review my API for security problems', 'review'],
     ['write a blog post about building apps', 'write'],
     ['write a script that drafts emails', 'build'],
+    ['Write `solution.mjs`, an ES module exporting `next(a, b)`. It throws an Error for bad input.', 'build'],
+    ['make a cache class. If the loader throws, nothing is stored', 'build'],
+    ['the login page throws a TypeError', 'fix'],
+    ['How many different bracelets can be made from 12 beads?', 'math'],
     ['prove that sqrt(2) is irrational', 'math'],
     ['research the evidence for intermittent fasting with citations', 'research'],
     ['why is the sky blue?', 'answer'],
@@ -211,6 +215,9 @@ describe('reading the request', () => {
   it('knows new things from changes', () => {
     expect(analyzeRequest('build a unit converter page').changesProject).toBe(false);
     expect(analyzeRequest('add a dark mode to the settings page').changesProject).toBe(true);
+    expect(analyzeRequest('Build a to-do page. The page shows how many are open.').changesProject).toBe(false);
+    expect(analyzeRequest('build a settings page in this project').changesProject).toBe(true);
+    expect(analyzeRequest('write a CSV parser for our app').changesProject).toBe(true);
   });
 });
 

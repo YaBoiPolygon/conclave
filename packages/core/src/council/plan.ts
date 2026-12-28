@@ -32,11 +32,11 @@ export interface Intake {
 
 const SIGNALS: Array<{ playbook: Playbook; weight: number; regex: RegExp }> = [
   { playbook: 'review', weight: 4, regex: /\b(?:code[- ]?review|review (?:this|the|my|our)|audit|critique (?:this|my|the)|look over|find (?:the )?(?:bugs|problems|issues) in)\b/i },
-  { playbook: 'fix', weight: 3.5, regex: /\b(?:fix(?:es|ing)?|debug|bug|broken|crash(?:es|ing)?|regression|failing|stack ?trace|race condition|memory leak|doesn['’]t work|not working|throws?)\b/i },
-  { playbook: 'math', weight: 3.5, regex: /\b(?:prove|proof|theorem|lemma|integral|eigenvalue|probability|combinatorics|equation|solve for|expected value|derive|markov)\b/i },
+  { playbook: 'fix', weight: 3.5, regex: /\b(?:fix(?:es|ing)?|debug|bug|broken|crash(?:es|ing)?|regression|failing|stack ?trace|race condition|memory leak|doesn['’]t work|not working|(?:it|which|now|app|code|page|function|server|build) throws|throwing)\b/i },
+  { playbook: 'math', weight: 3.5, regex: /\b(?:prove|proof|theorem|lemma|integral|eigenvalue|probability|combinatorics|equation|solve for|expected (?:value|number)|derive|markov|how many (?:different|distinct|ways|possible)|lowest terms|(?:smallest|largest|minimum|maximum) possible|give one (?:integer|number)|knights? and knaves?|knave)\b/i },
   { playbook: 'research', weight: 3, regex: /\b(?:research|literature|sources?|cite|citations?|survey of|state of the art|compare (?:the )?(?:options|papers|studies)|fact-?check|evidence for|synthesi[sz]e)\b/i },
   { playbook: 'write', weight: 2.5, regex: /\b(?:write|draft|rewrite|edit)\b[^.\n]{0,40}?\b(?:essay|article|blog|post|email|letter|report|memo|proposal|rfc|readme|docs?|documentation|speech|story|copy|summary|guide)\b/i },
-  { playbook: 'build', weight: 3, regex: /\b(?:build|create|make|implement|code|develop|add|refactor|port|migrate|write)\b[^.\n]{0,60}?\b(?:app|site|website|page|dashboard|tool|script|function|class|module|api|server|cli|component|feature|game|library|parser|bot|extension|endpoint|test|form|calculator|algorithm|tracker|timer|stopwatch|clock|quiz(?:ze)?|widget|converter|to-?do(?: list)?|gallery|portfolio|generator|simulator|visuali[sz]er|plugin|package|program|code)s?\b/i },
+  { playbook: 'build', weight: 3, regex: /\b(?:build|create|make|implement|code|develop|add|refactor|port|migrate|write)\b(?:[^.\n]|\.\w){0,60}?\b(?:app|site|website|page|dashboard|tool|script|function|class|module|api|server|cli|component|feature|game|library|parser|bot|extension|endpoint|test|form|calculator|algorithm|tracker|timer|stopwatch|clock|quiz(?:ze)?|widget|converter|to-?do(?: list)?|gallery|portfolio|generator|simulator|visuali[sz]er|plugin|package|program|code)s?\b/i },
   { playbook: 'build', weight: 1.5, regex: /\b(?:html|css|javascript|typescript|react|python|rust|sql|storefront|landing page|web ?app|frontend|backend)\b/i },
 ];
 
@@ -60,11 +60,13 @@ const CRITIC_WEIGHTS: Record<Playbook, Partial<Record<Capability, number>>> = {
   answer: { reasoning: 0.55, factuality: 0.45 },
 };
 
-const WEB = /\b(?:web ?(?:app|site|page)|website|landing page|storefront|dashboard|html|frontend|single[- ]page|browser (?:game|app)|invoice app|calculator app)\b/i;
-const PAGE_LIKE = /\b(?:page|calculator|timer|stopwatch|tracker|game|quiz|widget|converter|to-?do(?: list)?|form|gallery|portfolio)\b/i;
+const WEB = /\b(?:web ?(?:app|site|page)|website|landing page|storefront|dashboard|index\.html|html (?:page|file|form)|single[- ]page|browser (?:game|app)|invoice app|calculator app)\b/i;
+const PAGE_LIKE = /\b(?:html|frontend|page|calculator|timer|stopwatch|tracker|game|quiz|widget|converter|to-?do(?: list)?|form|gallery|portfolio)\b/i;
 const NOT_WEB = /\b(?:cli|command[- ]line|terminal|script|python|rust|golang|java|c\+\+|library|package|module|function|class|api|server|bot|plugin|extension|ios|android|swift|kotlin)\b/i;
 const RISK = /\b(?:production|security|auth(?:entication)?|payment|billing|migration|medical|legal|financial|safety|critical|encrypt|concurren|race|irreversible|data loss)\w*/gi;
 
+const NEW_THING = /^\W*(?:please )?(?:(?:can|could) you )?(?:build|create|make|write|implement|develop|design|code)\b/i;
+const OWN_PROJECT = /\b(?:(?:this|my|our|existing|current) (?:\w+ )?(?:app|project|repo(?:sitory)?|codebase|code ?base|site|website|api|server)|(?:in|to|into|for) the (?:existing |current )?(?:app|project|repo(?:sitory)?|codebase|site|api|server))\b/i;
 const EXISTING = /^\W*(?:please )?(?:add|refactor|port|migrate|update|change|extend|rename|remove|integrate|upgrade|convert|improve|clean up)\b|\b(?:this|the|my|our) (?:existing |current )?(?:app|project|repo(?:sitory)?|codebase|code ?base|page|site|api|server|component)\b/i;
 
 export function analyzeRequest(prompt: string, hint?: Playbook): Intake {
@@ -85,6 +87,8 @@ export function analyzeRequest(prompt: string, hint?: Playbook): Intake {
     return m ? m.index! + m[0].length : Infinity;
   };
   if (scores.has('write') && scores.has('build')) scores.set(ends('write') < ends('build') ? 'write' : 'build', 6);
+  // "Write a module that throws on bad input" asks for something new. Words like "throws" describe it.
+  if (NEW_THING.test(text)) for (const p of ['fix', 'review'] as const) if (scores.has(p)) scores.set(p, scores.get(p)! * 0.4);
   const ranked = [...scores].sort((a, b) => b[1] - a[1]);
   const playbook = hint ?? ranked[0]?.[0] ?? 'answer';
   const isWebApp = playbook === 'build' && (WEB.test(text) || (PAGE_LIKE.test(text) && !NOT_WEB.test(text)));
@@ -96,7 +100,7 @@ export function analyzeRequest(prompt: string, hint?: Playbook): Intake {
     playbook,
     producesFiles: playbook === 'build' || playbook === 'fix',
     isWebApp,
-    changesProject: playbook === 'fix' || playbook === 'review' || (playbook === 'build' && EXISTING.test(text)),
+    changesProject: playbook === 'fix' || playbook === 'review' || (playbook === 'build' && (NEW_THING.test(text) ? OWN_PROJECT : EXISTING).test(text)),
     complexity: Number(complexity.toFixed(2)),
     risk: Number(risk.toFixed(2)),
     weights: isWebApp ? { frontend_webdev: 0.5, agentic_coding: 0.35, instruction_following: 0.15 } : WEIGHTS[playbook],

@@ -1,38 +1,45 @@
-# Side-by-Side Evaluation Protocol
+# Evaluation
 
-Conclave treats multi-model superiority as an empirical hypothesis, never an assumption. Literature shows that multi-agent setups can underperform matched-compute self-refinement or single strong models when orchestration overhead, aggregation noise, or judge self-preference dominate (Wang et al. 2024; Li et al. 2025; Smit et al. 2024; Panickssery et al. 2024).
+**Question:** does a Balanced council give better results than one good model with the same accounts, and is it worth the extra usage?
 
-## Pre-Registered Arms
+## Arms
 
-Every evaluation task runs identical inputs, tool scopes, timeout limits, and grading harnesses across comparable arms:
+All arms get the same request. Baselines are built around the council's own first draft, which removes luck between arms and saves usage.
 
-| Arm | Definition | Purpose |
-|---|---|---|
-| **B1** | Strongest eligible single model from the pinned radar snapshot, 1-shot | Single-model frontier baseline |
-| **B2** | Each named eligible frontier model individually, 1-shot | Broad single-model reference |
-| **B3** | Same B1 model using self-refine / self-ensemble matched on call & tool budget | Controls for compute/turns vs cross-lab diversity |
-| **Team** | Conclave dynamic multi-model protocol at declared depth (`standard` / `max`) | System under test |
+| Arm | What it is |
+|---|---|
+| **one-shot** | The council's first draft, by the model the router ranks best |
+| **other-lab** | One draft by the best model of another lab |
+| **self-refine** | The first author reviews and improves its own work, with exactly as many extra child tasks as the council used |
+| **eco** | The draft, where no local check failed |
+| **council** | What the Balanced run delivered |
 
-### Optional Matched Ablations (Budget Permitting)
-- `Team-SingleLab`: same DAG, constrained to one lab (isolates diversity effect).
-- `Team-StaticRoute`: same DAG with static non-radar model assignment (isolates live radar routing effect).
-- `Team-NoVerify`: verification/repair loop disabled (isolates independent verification effect).
+*self-refine* is the fair rival. It costs the same and needs one account.
 
-## Pre-Registered Task Suite (`bench/tasks/`)
+## Tasks
 
-All tasks carry immutable IDs and version hashes; grading tests and answer keys live outside model-visible workspaces:
-1. `algo-interval-scheduler-v1`: Algorithmic coding with hidden edge-case and performance tests.
-2. `bugfix-lru-ttl-v1`: Seeded TypeScript repository bugfix with hidden regression suite.
-3. `math-markov-absorbing-v1`: Quantitative probability/linear-algebra problem checked by exact rational/floating recomputation.
-4. `exam-systems-concurrency-v1`: Multi-part systems reasoning exam with independent verified answer key.
-5. `research-corpus-synthesis-v1`: Evidence synthesis strictly over a fixed local source corpus with citation-grounding verification.
-6. `writing-rfc-migration-v1`: Technical RFC evaluated against a structured rubric (blinded, order-randomized pairwise judging).
-7. `web-ecommerce-storefront-v1`: End-to-end e-commerce storefront verified via Playwright (catalog browse, cart add/remove, quantity & totals, checkout input validation, mobile layout, zero console errors) and `axe-core` accessibility checks.
+20 tasks in [`bench/suite`](../bench/suite), fixed before the first run: 12 programming, 5 with one exact answer, 3 web pages. They are small, but their rules have many corners, because that is where one pass fails.
 
-## Statistical & Reporting Integrity
+- Hidden tests grade each result. No model sees them, and no model grades.
+- Every programming task has a reference solution that passes its hidden tests. Exact answers are computed by a program.
+- Pages are graded by browser steps, accessibility rules and phone width.
+- **Score** is the share of hidden tests passed. **Passed** means all of them.
 
-- **Pinning:** Every run records resolved model IDs, prompt/task version SHA, pinned radar snapshot ID, route, effort, verifier versions, git SHA, and execution mode (`live`, `replay`, or `mock` — never mixed).
-- **Quota Pricing:** Before launching a live pilot, the harness computes exact expected calls per adapter and checks quota ceilings before reserving budget. Provider failovers invalidate exact-model comparisons unless pre-specified.
-- **Metrics:** Objective pass rates and continuous scores come first. Subjective pairwise judging blinds model origin, evaluates both A/B and B/A orders to detect position bias, prefers an independent lab judge, and reports judge agreement and self-preference limitations.
-- **Uncertainty:** Reports exact `n`, paired wins/ties/losses, actual calls/tokens/wall time, Wilson 95% intervals for proportions, and paired bootstrap confidence intervals when `n >= 8`, explicitly flagging small samples.
-- **Artifacts:** All JSON, Markdown, and SVG charts in `bench/results/<date>/` are generated deterministically from one canonical manifest and can be regenerated completely offline.
+## Statistics
+
+Pass rates have Wilson 95 % intervals. Score differences are compared task by task, with a paired bootstrap 95 % interval. An interval that includes 0 means **no difference was shown**. Usage units are Conclave's estimates; T3 Code gives no token counts. Model time is from start to result file and includes waiting inside T3.
+
+## Limits of this benchmark
+
+- 20 tasks can show large differences only.
+- The tasks have checkable answers. Writing and research are not covered.
+- They were written by the maintainer with an AI model, which may favour some models.
+- They are public, so future models may have seen them.
+
+## Results
+
+<!-- results:start -->
+None yet for 2.0.
+<!-- results:end -->
+
+The 0.1 pilot of 2026-12-25 (4 tasks, through provider CLIs, a different design) found no difference to the best baselines: [report](../bench/results/2026-12-25-live/report.md).

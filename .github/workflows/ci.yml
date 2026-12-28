@@ -43,6 +43,8 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
+      - name: The benchmark graders accept their reference solutions
+        run: npx tsx bench/run.ts self-test
       - name: Install into an empty home, check it, uninstall
         run: |
           npm pack -w conclave-t3 --pack-destination "$RUNNER_TEMP"
