@@ -1,6 +1,6 @@
 import { loadCatalog } from './prefs.js';
 import { renderCard } from './cards.js';
-import { TRUST_TEXT } from './machine.js';
+import { TRUST_TEXT } from './run.js';
 import { checksFor, type Run } from './run.js';
 import { loadUsage, poolUsage } from './usage.js';
 

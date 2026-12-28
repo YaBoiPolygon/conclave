@@ -44,6 +44,10 @@ export interface Attempt {
   endedAt: string | null;
   failure: Failure | null;
   executedModel: string | null;
+  /** A report proved that the chosen account and model ran this task. */
+  matched?: boolean;
+  /** How often T3 gave no clear answer to the start of this task. */
+  unclearStarts?: number;
   attention: 'approval' | 'question' | null;
 }
 
@@ -123,9 +127,11 @@ export interface Run {
   autoSwap?: boolean;
   ask: PendingAsk | null;
   askCount: number;
+  /** Ignore remembered choices: the user asked to choose, or has started choosing. */
+  chooseAccounts?: boolean;
   setupAnswers: Record<string, string[]>;
   stop: StopInfo | null;
-  schedule: { id: string; runAt: string; arranged: boolean } | null;
+  schedule: { id: string; runAt: string; arranged: boolean; manual?: boolean } | null;
   notes: string[];
   cancelTasks: string[];
   applyChoice: 'apply' | 'leave' | null;
@@ -193,4 +199,19 @@ export function checksFor(run: Run, stageId: string): Check[] {
   const merged = new Map<string, Check>();
   for (const s of run.stages) if (s.role === 'verify' && s.subject === stageId && s.state === 'done') for (const c of s.checks) merged.set(c.id, c);
   return [...merged.values()];
+}
+
+export const TRUST_TEXT: Record<Trust, { label: string; meaning: string }> = {
+  verified: { label: 'Verified', meaning: 'independent checks ran on this machine and passed' },
+  checked: { label: 'Checked', meaning: 'the checks passed, but part of the work has no independent confirmation' },
+  reviewed: { label: 'Reviewed', meaning: 'another model approved it; no automatic check applies' },
+  unverified: { label: 'Unverified', meaning: 'nothing confirmed it' },
+  issues: { label: 'Open issues', meaning: 'at least one check or serious finding is unresolved' },
+};
+
+/** The meaning of the label for this run, without claiming more independence than it had. */
+export function trustMeaning(run: Run): string {
+  const trust = run.final!.trust;
+  const alone = trust === 'reviewed' && run.stages.some((s) => s.role === 'critic' && s.state === 'done' && s.choice?.independence === 'fresh-context');
+  return alone ? 'the same model approved it in a fresh session; no automatic check applies' : TRUST_TEXT[trust].meaning;
 }

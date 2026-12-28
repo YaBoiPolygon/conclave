@@ -17,7 +17,7 @@ Accounts and models come from T3 at run time. No model list is built in. A model
 
 ## Benchmark data
 
-`conclave radar refresh` fetches public results from Epoch AI, LiveBench, SWE-bench, OpenLM Arena and the OpenRouter catalogue, and Artificial Analysis if you set its key. A run refreshes them when they are old. If a source fails, its last good copy is kept with its date.
+`conclave radar refresh` fetches public results from Epoch AI, LiveBench, SWE-bench, OpenLM Arena and the OpenRouter catalogue. A run refreshes them when they are old. If a source fails, its last good copy is kept with its date.
 
 - **Names.** Exact and confirmed aliases are merged. Similar names are not guessed.
 - **Scales.** Percentages are scaled above chance. Arena ratings use a fixed curve.

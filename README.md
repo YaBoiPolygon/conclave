@@ -19,7 +19,7 @@ One drafts, your computer tests it, another lab's model tries to break it. You g
 
 - **Your accounts, your choice.** Tick which T3 accounts a run may use. The rest are never touched.
 - **Tested, not just discussed.** Web pages open in a real browser and code runs in a sandbox, at no token cost.
-- **Independent review.** The critic comes from another lab when you have one, and does not know who wrote the draft.
+- **Independent review.** The critic comes from another lab when you have a comparable model there, and is not told who wrote the draft.
 - **Limits do not lose work.** Finished stages are saved. Swap accounts, wait for the reset, or finish with what is done.
 - **No API keys.** T3 Code does the signing in. Conclave never sees a token.
 
@@ -140,7 +140,7 @@ Not measured yet for 2.0. The method and tasks are fixed in advance: [evaluation
 
 **Can I use it without T3 Code?** No.
 
-**Can the critic and the author be the same model?** Only if you have nothing else. The card says how independent the review was.
+**Can the critic and the author be the same model?** Only if nothing comparable is left: Conclave accepts a critic up to 8 points weaker to get independence, not more. The card and the result say how independent the review was.
 
 **Where are my files?** New things go into a new folder in the chat's project. Everything else is in `~/.conclave`.
 

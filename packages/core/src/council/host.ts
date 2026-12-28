@@ -174,7 +174,8 @@ export function normalizeCapabilities(input: unknown, now = new Date()): SyncRes
   const warnings: string[] = [];
   const accounts: Account[] = [];
   const seenIds = new Set<string>();
-  const nicknames = new Map<string, number>();
+  // Compared without case, and never equal to a label the picker uses itself.
+  const taken = new Set(['none of these']);
   for (const item of parsed.data.providers) {
     const provider = RawProviderSchema.safeParse(item);
     if (!provider.success) {
@@ -193,12 +194,13 @@ export function normalizeCapabilities(input: unknown, now = new Date()): SyncRes
     const usable = p.canRunChildTask && reachable && models.length > 0;
     // Two accounts may share a nickname; the picker needs them told apart.
     const base = p.displayName?.trim() || p.driverKind;
-    const count = (nicknames.get(base) ?? 0) + 1;
-    nicknames.set(base, count);
+    let nickname = base;
+    for (let n = 2; taken.has(nickname.toLowerCase()); n++) nickname = `${base} (${n})`;
+    taken.add(nickname.toLowerCase());
     accounts.push({
       id: p.providerInstanceId,
       driver: p.driverKind,
-      nickname: count === 1 ? base : `${base} (${count})`,
+      nickname,
       usable,
       unusableReason: usable ? null : (p.constraints[0] ?? (models.length === 0 ? 'T3 lists no models for it.' : 'T3 cannot run child tasks on it.')),
       models,

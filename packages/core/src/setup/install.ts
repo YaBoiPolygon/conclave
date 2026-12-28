@@ -1,14 +1,14 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { migrateDataDir } from '../council/prefs.js';
-import { ensureDir, readJsonIfExists, resolveConclaveHome, writeJsonAtomic } from '../storage.js';
+import { ensureDir, getConclavePaths, readJsonIfExists, resolveConclaveHome, sha256Hex, writeJsonAtomic } from '../storage.js';
 import { VERSION } from '../version.js';
+import { editJsonServer, editTomlServer, hasForeignToml, readJsonServer, type Entry } from './edit.js';
 import { detectT3, mcpTargets, realEnv, skillTargets, type ConfigTarget, type SetupEnv, type T3Setup } from './t3.js';
 
 export const SERVER_NAME = 'conclave';
-const BEGIN = '# >>> conclave (managed by "conclave install") >>>';
-const END = '# <<< conclave <<<';
 export const MIN_NODE = [22, 12] as const;
 
 export interface InstallManifest {
@@ -20,6 +20,18 @@ export interface InstallManifest {
   configs: ConfigTarget[];
   skills: string[];
   link: string | null;
+  /** What each edited file looked like, so that uninstall can put it back exactly. */
+  originals?: Record<string, Original>;
+  /** Hash of each skill file as written, to notice the user's own edits. */
+  skillHashes?: Record<string, string>;
+}
+
+export interface Original {
+  /** The untouched copy; null if there was no file. */
+  backup: string | null;
+  /** Hash of the file as install left it. While it matches, nobody else has changed the file. */
+  installed: string;
+  addedList: boolean;
 }
 
 export interface Step {
@@ -71,80 +83,107 @@ export function stableNode(env: NodeJS.ProcessEnv = process.env): { path: string
   return { path: process.execPath, stable: !FLEETING.test(process.execPath) };
 }
 
-function backup(file: string, dir: string): void {
-  if (!fs.existsSync(file)) return;
+function backup(file: string, dir: string): string | null {
+  if (!fs.existsSync(file)) return null;
   ensureDir(dir);
   const name = file.replace(/[^A-Za-z0-9.-]+/g, '_').replace(/^_/, '');
-  const target = path.join(dir, name);
-  if (!fs.existsSync(target)) {
-    fs.copyFileSync(file, target);
-    fs.chmodSync(target, 0o600);
-  }
+  let target = path.join(dir, name);
+  for (let i = 2; fs.existsSync(target); i++) target = path.join(dir, `${name}.${i}`);
+  fs.copyFileSync(file, target);
+  fs.chmodSync(target, 0o600);
+  return target;
 }
 
 /** Replace a file in one step, through symlinks (dotfile managers use them), keeping its permissions. */
-function replaceFile(file: string, content: string): void {
-  const target = fs.existsSync(file) ? fs.realpathSync(file) : file;
+function replaceFile(file: string, content: string | Buffer): void {
+  // A link may point at a file that does not exist yet; the link itself stays.
+  const link = fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink();
+  const target = fs.existsSync(file) ? fs.realpathSync(file) : link ? path.resolve(path.dirname(file), fs.readlinkSync(file)) : file;
   fs.mkdirSync(path.dirname(target), { recursive: true });
   const mode = fs.existsSync(target) ? fs.statSync(target).mode & 0o777 : 0o600;
   const tmp = `${target}.conclave-${process.pid}`;
-  fs.writeFileSync(tmp, content, { mode });
-  fs.chmodSync(tmp, mode);
-  fs.renameSync(tmp, target);
-}
-
-function readJsonConfig(file: string): { data: Record<string, unknown>; indent: string | number; newline: string } {
-  if (!fs.existsSync(file) || fs.statSync(file).size === 0) return { data: {}, indent: 2, newline: '\n' };
-  const text = fs.readFileSync(file, 'utf8');
-  const data = JSON.parse(text.replace(/^\uFEFF/, '')) as unknown;
-  if (typeof data !== 'object' || data === null || Array.isArray(data)) throw new Error('It is not a JSON object.');
-  return { data: data as Record<string, unknown>, indent: text.match(/^([ \t]+)"/m)?.[1] ?? (text.includes('\n') ? 2 : 0), newline: text.endsWith('\n') ? '\n' : '' };
-}
-
-type Entry = { command: string; args: string[] };
-const isOurs = (e: unknown): boolean => {
-  const args = typeof e === 'object' && e !== null ? (e as { args?: unknown }).args : null;
-  return Array.isArray(args) && args.some((a) => typeof a === 'string' && /conclave\.mjs$/.test(a));
-};
-
-/** Add, refresh or remove one entry. Everything else in the file stays byte for byte where the format allows. */
-export function editConfig(target: ConfigTarget, entry: Entry | null, backups: string): Step {
-  const what = `MCP server for ${target.agent}`;
   try {
-    if (target.format === 'toml') {
-      const old = fs.existsSync(target.path) ? fs.readFileSync(target.path, 'utf8') : '';
-      const start = old.indexOf(BEGIN);
-      const stop = old.indexOf(END);
-      const rest = start >= 0 && stop > start ? old.slice(0, start).replace(/\n+$/, '\n') + old.slice(stop + END.length).replace(/^\n/, '') : old;
-      if (new RegExp(`^\\s*\\[mcp_servers\\.(?:"${SERVER_NAME}"|${SERVER_NAME})\\]`, 'm').test(rest)) {
-        return { what, path: target.path, status: 'failed', detail: `It already has its own [mcp_servers.${SERVER_NAME}]. Remove that section and run install again.` };
-      }
-      const block = entry ? `${rest && !rest.endsWith('\n') ? '\n' : ''}${rest ? '\n' : ''}${BEGIN}\n[mcp_servers.${SERVER_NAME}]\ncommand = ${JSON.stringify(entry.command)}\nargs = [${entry.args.map((a) => JSON.stringify(a)).join(', ')}]\ntool_timeout_sec = 120\n${END}\n` : '';
-      const next = rest + block;
-      if (next === old) return { what, path: target.path, status: 'unchanged' };
-      backup(target.path, backups);
-      replaceFile(target.path, next);
-      return { what, path: target.path, status: entry ? (start >= 0 ? 'updated' : 'added') : 'removed' };
+    fs.writeFileSync(tmp, content, { mode });
+    fs.chmodSync(tmp, mode);
+    fs.renameSync(tmp, target);
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+}
+
+const hashOf = (file: string) => (fs.existsSync(file) ? sha256Hex(fs.readFileSync(file)) : null);
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+interface EditContext {
+  backups: string;
+  /** Script paths this installation registered, now or earlier. Anything else is someone else's server. */
+  owned: string[];
+  originals: Record<string, Original>;
+}
+
+/** Add, refresh or remove one entry. The rest of the file is not rewritten. */
+function editConfig(target: ConfigTarget, entry: Entry | null, ctx: EditContext): Step {
+  const what = `MCP server for ${target.agent}`;
+  const done = (status: Step['status'], detail?: string): Step => ({ what, path: target.path, status, ...(detail ? { detail } : {}) });
+  try {
+    const exists = fs.existsSync(target.path);
+    const known = ctx.originals[target.path];
+    if (!entry && !exists) {
+      delete ctx.originals[target.path];
+      return done('unchanged');
     }
-    if (!entry && !fs.existsSync(target.path)) return { what, path: target.path, status: 'unchanged' };
-    const { data, indent, newline } = readJsonConfig(target.path);
-    const servers = (data.mcpServers ?? {}) as Record<string, unknown>;
-    if (typeof servers !== 'object' || Array.isArray(servers)) throw new Error('"mcpServers" is not an object.');
-    const old = servers[SERVER_NAME];
-    if (entry && old && !isOurs(old)) return { what, path: target.path, status: 'failed', detail: `It already has another server named "${SERVER_NAME}". Rename or remove it and run install again.` };
-    if (!entry && (!old || !isOurs(old))) return { what, path: target.path, status: 'unchanged' };
-    // Keep fields the user or T3 added, such as "enabled": false.
-    const next = entry ? { ...(old as object | undefined), ...entry, ...(target.agent === 'Claude' ? { type: 'stdio' } : {}) } : undefined;
-    if (next && JSON.stringify(next) === JSON.stringify(old)) return { what, path: target.path, status: 'unchanged' };
-    if (next) servers[SERVER_NAME] = next;
-    else delete servers[SERVER_NAME];
-    if (Object.keys(servers).length > 0 || data.mcpServers === undefined) data.mcpServers = servers;
-    if (!entry && Object.keys(servers).length === 0) delete data.mcpServers;
-    backup(target.path, backups);
-    replaceFile(target.path, JSON.stringify(data, null, indent) + newline);
-    return { what, path: target.path, status: entry ? (old ? 'updated' : 'added') : 'removed' };
+    const old = exists ? fs.readFileSync(target.path, 'utf8') : '';
+    const untouched = known !== undefined && hashOf(target.path) === known.installed;
+    if (!entry && untouched && (known.backup === null || fs.existsSync(known.backup))) {
+      if (known.backup === null) fs.rmSync(fs.realpathSync(target.path));
+      else replaceFile(target.path, fs.readFileSync(known.backup));
+      delete ctx.originals[target.path];
+      return done('removed');
+    }
+
+    let next: string;
+    let had: boolean;
+    let addedList = known?.addedList ?? false;
+    if (target.format === 'toml') {
+      if (hasForeignToml(old, SERVER_NAME)) return done(entry ? 'failed' : 'unchanged', entry ? `It already has its own [mcp_servers.${SERVER_NAME}]. Remove that section and run install again.` : undefined);
+      next = editTomlServer(old, SERVER_NAME, entry);
+      had = editTomlServer(old, SERVER_NAME, null) !== old;
+    } else {
+      const { entry: current, hasList } = readJsonServer(old, SERVER_NAME);
+      const args = typeof current === 'object' && current !== null ? (current as { args?: unknown }).args : null;
+      const ours = Array.isArray(args) && args.length === 2 && args[1] === 'mcp' && ctx.owned.includes(String(args[0]));
+      if (entry && current !== undefined && !ours) return done('failed', `It already has another server named "${SERVER_NAME}". Rename or remove it and run install again.`);
+      if (!entry && !ours) return done('unchanged');
+      had = current !== undefined;
+      if (!had) addedList = !hasList;
+      // Keep fields the user or T3 added, such as "enabled": false.
+      const full = entry ? { ...(current as object | undefined), ...entry, ...(target.agent === 'Claude' ? { type: 'stdio' } : {}) } : null;
+      if (full && same(full, current)) return done('unchanged');
+      next = editJsonServer(old, SERVER_NAME, full, addedList);
+    }
+    if (next === old) return done('unchanged');
+    const copy = backup(target.path, ctx.backups);
+    replaceFile(target.path, next);
+    if (!entry) {
+      delete ctx.originals[target.path];
+      return done('removed');
+    }
+    // The first original stays the right one only while the file is as install left it.
+    if (!had || (known && untouched)) ctx.originals[target.path] = { backup: had ? known!.backup : copy, installed: hashOf(target.path)!, addedList };
+    else ctx.originals[target.path] = { backup: null, installed: 'changed since', addedList };
+    return done(had ? 'updated' : 'added');
   } catch (err) {
-    return { what, path: target.path, status: 'failed', detail: `${err instanceof Error ? err.message : err} The file was left alone.` };
+    return done('failed', `${err instanceof Error ? err.message : err} The file was left alone.`);
+  }
+}
+
+/** A data folder is only ours if it is empty, or carries our mark. A shared folder must not be filled or cleaned. */
+function checkHome(home: string): void {
+  const known = ['version.json', 'install.json', 'catalog.json', 'runs', 'quota'];
+  const user = path.resolve(os.homedir());
+  const names = fs.existsSync(home) ? fs.readdirSync(home) : [];
+  if (home === path.parse(home).root || user === home || user.startsWith(home + path.sep) || (names.length > 0 && !names.some((n) => known.includes(n)))) {
+    throw new Error(`${home} holds other files, so Conclave will not use it. Point CONCLAVE_HOME at an empty folder of its own.`);
   }
 }
 
@@ -166,6 +205,7 @@ export async function install(options: InstallOptions): Promise<InstallReport> {
   const t3 = await detectT3(where);
   const steps: Step[] = [];
   const warnings: string[] = [];
+  checkHome(paths.home);
   const moved = migrateDataDir(paths.home).note;
   if (moved) warnings.push(moved);
   const old = readJsonIfExists<InstallManifest>(paths.manifest);
@@ -183,7 +223,12 @@ export async function install(options: InstallOptions): Promise<InstallReport> {
     const previous = `${paths.app}.old`;
     fs.rmSync(previous, { recursive: true, force: true });
     if (fs.existsSync(paths.app)) fs.renameSync(paths.app, previous);
-    fs.renameSync(staging, paths.app);
+    try {
+      fs.renameSync(staging, paths.app);
+    } catch (err) {
+      if (fs.existsSync(previous)) fs.renameSync(previous, paths.app);
+      throw err;
+    }
     fs.rmSync(previous, { recursive: true, force: true });
     steps.push({ what: `Conclave ${VERSION}`, path: paths.app, status: old ? 'updated' : 'added' });
   }
@@ -212,62 +257,101 @@ export async function install(options: InstallOptions): Promise<InstallReport> {
   if (!t3.found) warnings.push(`T3 Code was not found at ${t3.home}. Start it once, then run install again.`);
   if (t3.settingsError && t3.sharesMcpServers) warnings.push(`${t3.settingsPath} cannot be read: ${t3.settingsError}`);
   const configs = mcpTargets(t3, where);
-  // After a T3 update the server moves from each agent's file to T3's own. Do not leave it in both.
-  for (const stale of old?.configs ?? []) if (!configs.some((c) => c.path === stale.path)) steps.push(editConfig(stale, null, backups));
-  for (const target of configs) steps.push(editConfig(target, entry, backups));
+  const ctx: EditContext = { backups, owned: [paths.entry, ...(old?.args.slice(0, 1) ?? [])], originals: { ...old?.originals } };
+  const working = configs.filter((target) => {
+    const step = editConfig(target, entry, ctx);
+    steps.push(step);
+    return step.status !== 'failed' || old?.configs.some((c) => c.path === target.path);
+  });
+  // After a T3 update the server moves from each agent's file to T3's own. The old place is
+  // cleared once the new one works, and stays on record until it really is clear.
+  const stale = (old?.configs ?? []).filter((c) => !configs.some((x) => x.path === c.path));
+  const replaced = steps.every((x) => !x.what.startsWith('MCP') || x.status !== 'failed');
+  const remaining = stale.filter((c) => {
+    if (!replaced) return true;
+    const step = editConfig(c, null, ctx);
+    steps.push(step);
+    return step.status === 'failed';
+  });
 
   const skills = skillTargets(t3, where);
+  const hashes: Record<string, string> = {};
   const text = fs.readFileSync(path.join(paths.app, 'skill', 'SKILL.md'), 'utf8');
+  const placed: string[] = [];
   for (const { agent, dir } of skills) {
+    const what = `Skill for ${agent}`;
     const file = path.join(dir, 'SKILL.md');
     const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
-    if (before !== null && !/^name: conclave$/m.test(before)) {
-      steps.push({ what: `Skill for ${agent}`, path: file, status: 'failed', detail: 'Another skill is already there.' });
+    const mine = before === null || before === text || Boolean(old?.skills.includes(dir));
+    if (!mine) {
+      steps.push({ what, path: file, status: 'failed', detail: 'Another skill named "conclave" is already there. Move it away and run install again.' });
       continue;
     }
-    if (before !== text) {
-      try {
+    try {
+      if (before !== null && before !== text && sha256Hex(before) !== old?.skillHashes?.[dir]) backup(file, backups);
+      if (before !== text) {
         fs.mkdirSync(dir, { recursive: true });
         fs.writeFileSync(file, text);
-      } catch (err) {
-        steps.push({ what: `Skill for ${agent}`, path: file, status: 'failed', detail: err instanceof Error ? err.message : String(err) });
-        continue;
       }
+      placed.push(dir);
+      hashes[dir] = sha256Hex(text);
+      steps.push({ what, path: file, status: before === null ? 'added' : before === text ? 'unchanged' : 'updated' });
+    } catch (err) {
+      steps.push({ what, path: file, status: 'failed', detail: err instanceof Error ? err.message : String(err) });
     }
-    steps.push({ what: `Skill for ${agent}`, path: file, status: before === null ? 'added' : before === text ? 'unchanged' : 'updated' });
   }
   if (configs.length === 0) warnings.push('No agent that T3 Code runs was found. Add a provider in T3 Settings, then run install again.');
 
-  writeJsonAtomic(paths.manifest, { schemaVersion: 1, version: VERSION, installedAt: new Date().toISOString(), command: entry.command, args: entry.args, configs, skills: skills.map((s) => s.dir), link } satisfies InstallManifest);
+  writeJsonAtomic(paths.manifest, { schemaVersion: 1, version: VERSION, installedAt: new Date().toISOString(), command: entry.command, args: entry.args, configs: [...working, ...remaining], skills: [...new Set([...placed, ...(old?.skills ?? [])])], link, originals: ctx.originals, skillHashes: { ...old?.skillHashes, ...hashes } } satisfies InstallManifest);
   return { t3, steps, warnings, ok: steps.every((s) => s.status !== 'failed') && configs.length > 0 };
 }
 
 export function uninstall(options: { conclaveHome?: string; purge?: boolean }): { steps: Step[]; kept: string | null } {
   const paths = appPaths(options.conclaveHome);
   const manifest = readJsonIfExists<InstallManifest>(paths.manifest);
+  // Without the record of an install there is nothing here that is known to be ours.
+  if (manifest?.schemaVersion !== 1) return { steps: [], kept: fs.existsSync(paths.home) ? paths.home : null };
   const steps: Step[] = [];
-  const backups = path.join(paths.backups, new Date().toISOString().replace(/[:.]/g, '-'));
-  for (const target of manifest?.configs ?? []) steps.push(editConfig(target, null, backups));
-  for (const dir of manifest?.skills ?? []) {
+  const ctx: EditContext = { backups: path.join(paths.backups, new Date().toISOString().replace(/[:.]/g, '-')), owned: [paths.entry, ...manifest.args.slice(0, 1)], originals: { ...manifest.originals } };
+  for (const target of manifest.configs) steps.push(editConfig(target, null, ctx));
+  for (const dir of manifest.skills) {
     const file = path.join(dir, 'SKILL.md');
-    if (!fs.existsSync(file) || !/^name: conclave$/m.test(fs.readFileSync(file, 'utf8'))) continue;
+    if (!fs.existsSync(file)) continue;
+    const text = fs.readFileSync(file, 'utf8');
+    const written = manifest.skillHashes?.[dir];
+    if (written ? sha256Hex(text) !== written : !/^name: conclave$/m.test(text)) {
+      steps.push({ what: 'Skill', path: dir, status: 'unchanged', detail: 'You changed it, so it was left there.' });
+      continue;
+    }
     fs.rmSync(file);
     if (fs.readdirSync(dir).length === 0) fs.rmdirSync(dir);
     steps.push({ what: 'Skill', path: dir, status: 'removed' });
   }
-  if (manifest?.link && fs.lstatSync(manifest.link, { throwIfNoEntry: false })?.isSymbolicLink() && fs.readlinkSync(manifest.link) === paths.bin) {
+  const failed = manifest.configs.filter((c) => steps.some((x) => x.path === c.path && x.status === 'failed'));
+  if (failed.length > 0) {
+    // Those files still start Conclave, so the app, the record and the backups stay until they are clean.
+    writeJsonAtomic(paths.manifest, { ...manifest, configs: failed, skills: [], originals: ctx.originals } satisfies InstallManifest);
+    return { steps, kept: paths.home };
+  }
+  if (manifest.link && fs.lstatSync(manifest.link, { throwIfNoEntry: false })?.isSymbolicLink() && fs.readlinkSync(manifest.link) === paths.bin) {
     fs.rmSync(manifest.link);
     steps.push({ what: 'Terminal command', path: manifest.link, status: 'removed' });
   }
-  for (const p of [paths.app, path.dirname(paths.bin), paths.manifest]) {
-    if (!fs.existsSync(p)) continue;
+  const remove = (what: string, p: string) => {
+    if (!fs.existsSync(p)) return;
     fs.rmSync(p, { recursive: true, force: true });
-    steps.push({ what: 'App files', path: p, status: 'removed' });
-  }
+    steps.push({ what, path: p, status: 'removed' });
+  };
+  const dropIfEmpty = (dir: string) => fs.existsSync(dir) && fs.readdirSync(dir).length === 0 && fs.rmdirSync(dir);
+  remove('App files', paths.app);
+  remove('App files', paths.bin);
+  dropIfEmpty(path.dirname(paths.bin));
+  remove('App files', paths.manifest);
   if (options.purge) {
-    fs.rmSync(paths.home, { recursive: true, force: true });
-    steps.push({ what: 'Runs, preferences and backups', path: paths.home, status: 'removed' });
-    return { steps, kept: null };
+    // Only what Conclave makes, by name. Anything else in the folder is not ours.
+    const data = getConclavePaths(paths.home);
+    for (const p of [data.runsDir, data.radarDir, data.catalogPath, data.preferencesPath, data.usagePath, data.auditPath, data.versionPath, paths.backups, path.join(paths.home, 'cards'), path.join(paths.home, 'legacy-v1'), path.join(paths.home, '.usage.lock')]) remove('Runs, preferences and backups', p);
+    dropIfEmpty(paths.home);
   }
   return { steps, kept: fs.existsSync(paths.home) ? paths.home : null };
 }

@@ -74,8 +74,11 @@ export async function detectT3(where: SetupEnv = realEnv()): Promise<T3Setup> {
   const drivers = new Set(instances.map((i) => String(i.driver ?? '')).filter(Boolean));
   // T3 also runs the agents it finds without listing them in its settings.
   const present = (dir: string) => fs.existsSync(path.join(userHome, dir));
-  if (present('.claude') || present('.claude.json')) drivers.add('claudeAgent');
-  if (present('.codex')) drivers.add('codex');
+  const fromEnv = (name: string) => (env[name]?.trim() && fs.existsSync(expand(env[name].trim())) ? expand(env[name].trim()) : null);
+  const claudeDir = fromEnv('CLAUDE_CONFIG_DIR');
+  const codexDir = fromEnv('CODEX_HOME');
+  if (claudeDir || present('.claude') || present('.claude.json')) drivers.add('claudeAgent');
+  if (codexDir || present('.codex')) drivers.add('codex');
   if (present('.gemini')) drivers.add('antigravity');
   if (present('.cursor')) drivers.add('cursor');
   if (present('.fx')) drivers.add('fx');
@@ -101,8 +104,8 @@ export async function detectT3(where: SetupEnv = realEnv()): Promise<T3Setup> {
     }
     if (i.driver === 'codex') codex.add(expand(configured(i) ?? variable(i, 'CODEX_HOME') ?? path.join(userHome, '.codex')));
   }
-  if (claude.size === 0 && drivers.has('claudeAgent')) claude.set('default', { config: path.join(userHome, '.claude.json'), skills: path.join(userHome, '.claude', 'skills') });
-  if (codex.size === 0 && drivers.has('codex')) codex.add(path.join(userHome, '.codex'));
+  if (claude.size === 0 && drivers.has('claudeAgent')) claude.set('default', claudeDir ? { config: path.join(claudeDir, '.claude.json'), skills: path.join(claudeDir, 'skills') } : { config: path.join(userHome, '.claude.json'), skills: path.join(userHome, '.claude', 'skills') });
+  if (codex.size === 0 && drivers.has('codex')) codex.add(codexDir ?? path.join(userHome, '.codex'));
 
   return {
     home,

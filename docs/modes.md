@@ -19,13 +19,13 @@ Local checks cost no tokens. More models do not always mean a better answer, whi
 | **Review** | 1, 2 or 3 blind reviewers, then a merge | Each finding must point at code that exists |
 | **Research** | Claims with links and quotes | Each cited page is opened and the quote looked for |
 | **Write** | The text | None. Another model reviews it, so the best label is *Reviewed* |
-| **Math** | An answer and a check script | Script in the sandbox; the critic solves it independently |
+| **Math** | An answer and a check script | Script in the sandbox; the critic is told to solve it before opening the draft |
 
 ## What the result label means
 
 | Label | Meaning |
 |---|---|
-| **Verified** | A check the author did not write passed, and nothing failed |
+| **Verified** | Nothing failed, and a check the author did not write covers the result. In your own project that takes your untouched test suite and an approving critic, and for a fix also a new test that fails on the old code. For maths it takes a recomputed answer and a second solver. |
 | **Checked** | The checks passed, but part of the work has no independent confirmation: only the author tested it, or a serious problem was repaired and no check proves the repair |
 | **Reviewed** | Another model approved, nothing was run |
 | **Unverified** | Nothing could be checked, and the card says why |

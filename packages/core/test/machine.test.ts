@@ -117,6 +117,39 @@ describe('the brain does not trust the conductor', () => {
     expect(runOf(h, a).attempts[0]!.status).not.toBe('issued');
   });
 
+  it('accepts no result before a report has named the account, model and task', async () => {
+    const h = host('singleAccount');
+    const a = isType(await h.follow(await h.start('eco: write a poem'), (x) => x.type === 'delegate'), 'delegate');
+    h.delegate(a.tasks[0]!.arguments); // the result file exists
+    const failed = { actionId: a.tasks[0]!.actionId, result: { status: 'failed', summary: 'You have hit your usage limit.' } };
+    const next = await h.council.report(a.runId!, [failed]);
+    expect(next.type).not.toBe('final');
+    expect(runOf(h, next).stages[0]).toMatchObject({ result: null, artifact: null });
+  });
+
+  it('asks for a lost task with the same request ID instead of buying another', async () => {
+    const h = host('singleAccount');
+    const a = isType(await h.follow(await h.start('eco: write a poem'), (x) => x.type === 'delegate'), 'delegate');
+    const again = isType(await h.council.report(a.runId!, [{ actionId: a.tasks[0]!.actionId, result: { error: 'MCP request timed out' } }]), 'delegate');
+    expect(again.tasks[0]!.arguments).toEqual(a.tasks[0]!.arguments);
+    expect(runOf(h, again).attempts).toHaveLength(1);
+  });
+
+  it('treats a plan-only request as one, and never raises the saved task limit', async () => {
+    const h = host('singleAccount');
+    await h.follow(await h.council.start({ request: 'plan: build a clock page', planOnly: false }));
+    expect(h.calls).toHaveLength(0);
+    const b = await h.council.start({ request: 'write a poem', maxTasks: 40 });
+    expect(runOf(h, b).budget).toBe(h.council.settings().maxChildTasks);
+  });
+
+  it('does not take another chat’s run when resuming', async () => {
+    const h = host('singleAccount');
+    await h.council.start({ request: 'write a poem', threadId: 'chat-a' });
+    await expect(h.council.resume({ threadId: 'chat-b' })).rejects.toThrow(/No unfinished run belongs to this chat/);
+    expect((await h.council.resume({ threadId: 'chat-a' })).type).toBeTruthy();
+  });
+
   it('needs the account in the report and refuses unknown actions', async () => {
     const h = host('singleAccount');
     const a = isType(await h.follow(await h.start('write a poem'), (x) => x.type === 'delegate'), 'delegate');
@@ -388,7 +421,7 @@ describe('modes and trust', () => {
 
   it('after a serious finding, only a check that failed before proves the repair', async () => {
     const run = async (before: 'passed' | 'failed') => {
-      const h = host('twoLabs', { verifyStage: async (_r, s) => [s.subject === 'draft' && before === 'failed' ? failedCheck() : passed()] });
+      const h = host('twoLabs', { verifyStage: async (_r, s) => [{ ...(s.subject === 'draft' && before === 'failed' ? failedCheck() : passed()), by: 'critic' as const }] });
       h.child = (stage) => (stage === 'critique' ? revise() : null);
       return runOf(h, await h.run('build a unit converter web page')).final!;
     };

@@ -88,7 +88,8 @@ sequenceDiagram
 
 - **Allowlist.** A target outside the approved accounts is never produced. A report naming another account or model stops the run.
 - **No double spending.** Each attempt has a fixed `clientRequestId`, `conclave:<run>:<stage>:<attempt>`. T3 returns the existing task if it is sent twice. A resumed run repeats only what is missing.
-- **Late results.** A report for a finished, replaced or unknown action is recorded and ignored.
+- **Late results.** A report for a finished or replaced action is logged and ignored. One for an action that never existed is refused; the other reports in the same call still count.
+- **Proof of origin.** A result only counts once a report named the chosen account, model and task. A lost answer to `delegate_task` is asked for again with the same `clientRequestId`, never bought again.
 - **Recursion.** Child tasks are marked `CONCLAVE-CHILD-TASK`. The Skill and the server's instructions tell them not to start councils. The server refuses a request that carries the mark.
 - **Bounded.** `maxChildTasks` (14 by default) covers retries too. A malformed or transient failure is retried once.
 - **Untrusted output.** Child results are parsed with strict schemas. Text from one child reaches another only inside a fence, labelled as material.

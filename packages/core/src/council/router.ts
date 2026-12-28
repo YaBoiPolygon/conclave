@@ -78,6 +78,7 @@ export interface PoolForecast {
   nickname: string;
   before: number;
   after: number;
+  /** Where `before` comes from. `after` is always a forecast. */
   source: PoolUsage['source'];
   confidence: PoolUsage['confidence'];
   window: string;
@@ -119,6 +120,8 @@ export function candidatesFor(stage: StageNeed, input: RouteInput): Candidate[] 
       const pool = input.usageOf(account, model);
       if (pool.cooldownUntil || pool.used >= input.maxPoolShare) continue;
       const effort = pickEffort(model, effortTarget);
+      // A model whose lowest setting is above the user's cap is out, not an exception.
+      if (effort && effortLevelOf(effort) !== 'unknown' && EFFORTS.indexOf(effortLevelOf(effort)) > EFFORTS.indexOf(input.maxEffort)) continue;
       const pooled = scorePooled(input.snapshot, model.canonicalId, effortLevelOf(effort), stage.weights);
       out.push({
         accountId: account.id,

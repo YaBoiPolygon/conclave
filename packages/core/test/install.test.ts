@@ -112,6 +112,75 @@ describe('install', () => {
     expect(fs.statSync(path.join(u.userHome, 'dotfiles/claude.json')).mode & 0o777).toBe(0o640);
   });
 
+  it('restores unusual files exactly, and removes files it made', async () => {
+    const odd = {
+      '.t3/userdata/settings.json': settings(),
+      '.claude.json': '\uFEFF{\r\n\t"big": 12345678901234567890,\r\n\t"list": [1,2],\r\n\t"mcpServers": {}\r\n}',
+      '.codex/config.toml': 'model = "gpt"\n\n\n[a]\nb = 1',
+      '.gemini/x': '',
+    };
+    const u = user(odd);
+    const r = await u.go();
+    expect(r.ok, JSON.stringify(r.steps)).toBe(true);
+    expect(u.read('.claude.json')).toContain('"big": 12345678901234567890,\r\n\t"list": [1,2]');
+    expect(u.has('.gemini/config/mcp_config.json')).toBe(true);
+    uninstall({ conclaveHome: u.conclaveHome });
+    expect(u.read('.claude.json')).toBe(odd['.claude.json']);
+    expect(u.read('.codex/config.toml')).toBe(odd['.codex/config.toml']);
+    expect(u.has('.gemini/config/mcp_config.json')).toBe(false);
+  });
+
+  it('keeps later edits by others when it leaves', async () => {
+    const u = user(oldT3);
+    await u.go();
+    u.put('.claude.json', u.read('.claude.json').replace('"numStartups": 3', '"numStartups": 4'));
+    u.put('.codex/config.toml', `${u.read('.codex/config.toml')}\n[later]\nx = 1\n`);
+    uninstall({ conclaveHome: u.conclaveHome });
+    expect(u.read('.claude.json')).toBe(oldT3['.claude.json'].replace('3', '4'));
+    expect(u.read('.codex/config.toml')).not.toContain('conclave');
+    expect(u.read('.codex/config.toml')).toContain('[later]');
+  });
+
+  it('sees a foreign server however it is written, and a foreign skill', async () => {
+    for (const toml of ["[mcp_servers.'conclave']\ncommand = 'x'\n", "[mcp_servers]\nconclave = { command = 'x' }\n", "[mcp_servers.conclave.env]\nA = 'b'\n", 'broken = [']) {
+      const u = user({ ...oldT3, '.codex/config.toml': toml, '.claude/skills/conclave/SKILL.md': '---\nname: conclave\n---\nmine' });
+      const r = await u.go();
+      expect(r.steps.filter((s) => s.status === 'failed').map((s) => s.what)).toEqual(['MCP server for Codex', 'Skill for Claude']);
+      expect(u.read('.codex/config.toml')).toBe(toml);
+      expect(u.read('.claude/skills/conclave/SKILL.md')).toContain('mine');
+    }
+  });
+
+  it('refuses a shared data folder, and purge removes only its own files', async () => {
+    const u = user({ ...oldT3, 'tools/bin/other': 'x' });
+    const into = (conclaveHome: string) => install({ where: u.where, conclaveHome, sourceDir: path.join(u.userHome, 'src'), resolveDependency: (n) => path.join(u.userHome, 'deps', n), nodePath: process.execPath });
+    await expect(into(path.join(u.userHome, 'tools'))).rejects.toThrow(/holds other files/);
+    expect(uninstall({ conclaveHome: path.join(u.userHome, 'tools'), purge: true }).steps).toEqual([]);
+    await u.go();
+    u.put('.conclave/bin/mine', 'x');
+    uninstall({ conclaveHome: u.conclaveHome, purge: true });
+    expect(u.has('.conclave/bin/mine')).toBe(true);
+    expect(u.has('.conclave/app')).toBe(false);
+    expect(u.has('tools/bin/other')).toBe(true);
+  });
+
+  it('keeps the app and its record when a config cannot be cleaned', async () => {
+    const u = user(oldT3);
+    await u.go();
+    u.put('.claude.json', '{ broken');
+    uninstall({ conclaveHome: u.conclaveHome, purge: true });
+    expect(u.has('.conclave/app/conclave.mjs')).toBe(true);
+    expect(JSON.parse(u.read('.conclave/install.json')).configs).toHaveLength(1);
+  });
+
+  it('uses the homes named in the environment', async () => {
+    const u = user({ '.t3/userdata/settings.json': '{}', 'custom/x': '' }, null);
+    u.where.env.CODEX_HOME = path.join(u.userHome, 'custom');
+    await u.go();
+    expect(u.has('custom/config.toml')).toBe(true);
+    expect(u.has('.codex')).toBe(false);
+  });
+
   it('says so when T3 is missing', async () => {
     const u = user({}, null);
     expect((await detectT3(u.where)).found).toBe(false);

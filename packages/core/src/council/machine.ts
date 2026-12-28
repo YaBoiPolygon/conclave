@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { RadarSnapshot } from '../types.js';
 import { inferLabFromLabel, resolveModelIdentity } from '../radar/identity.js';
-import { ensureDir, sha256Hex, writeFileAtomic } from '../storage.js';
+import { ensureDir, readInside, sha256Hex, writeFileAtomic } from '../storage.js';
 import {
   CHILD_MARKER,
   compileBrief,
@@ -38,6 +38,8 @@ import {
   saveRun,
   stageOf,
   tasksUsed,
+  TRUST_TEXT,
+  trustMeaning,
   withRun,
   type Attempt,
   type FinalInfo,
@@ -169,11 +171,19 @@ export class Council {
 
   // --- Accounts ---------------------------------------------------------------
 
-  sync(raw: unknown): { catalog: Catalog; threadId: string | null } {
+  async sync(raw: unknown, runId?: string): Promise<{ catalog: Catalog; threadId: string | null }> {
     const { catalog, threadId } = normalizeCapabilities(raw, this.now());
     if (catalog.features.appOwnedSubagents === false) throw new ProtocolError('This T3 Code session cannot start child tasks, so Conclave cannot run here.');
     saveCatalog(catalog, this.home);
     this.measured = null;
+    if (runId && threadId) {
+      await withRun(this.home, runId, async () => {
+        const run = loadRun(this.home, runId);
+        if (run.threadId) return;
+        run.threadId = threadId;
+        saveRun(this.home, run, this.now());
+      });
+    }
     return { catalog, threadId };
   }
 
@@ -221,7 +231,7 @@ export class Council {
       threadId,
       projectDir,
       prompt: parsed.prompt,
-      planOnly: input.planOnly ?? parsed.planOnly ?? false,
+      planOnly: Boolean(input.planOnly || parsed.planOnly),
       status: 'setup',
       intake,
       modeChoice: input.mode ?? parsed.mode ?? null,
@@ -232,7 +242,7 @@ export class Council {
       approved: [],
       approvalSource: null,
       confirmed: false,
-      budget: Math.min(40, Math.max(1, input.maxTasks ?? settings.maxChildTasks)),
+      budget: Math.max(1, Math.min(40, settings.maxChildTasks, input.maxTasks ?? 40)),
       stages: [],
       attempts: [],
       forecast: [],
@@ -241,7 +251,8 @@ export class Council {
       base: null,
       blocked: [],
       ask: null,
-      askCount: input.askAccounts ? -1 : 0,
+      askCount: 0,
+      chooseAccounts: Boolean(input.askAccounts),
       setupAnswers: {},
       stop: null,
       schedule: null,
@@ -285,11 +296,18 @@ export class Council {
   async report(runId: string, reports: Array<{ actionId: string; result: unknown }>): Promise<Action> {
     await withRun(this.home, runId, async () => {
       const run = loadRun(this.home, runId);
-      // Saved one by one: a bad report must not lose the good ones before it.
+      // Saved one by one: a bad report must not lose the good ones around it.
+      const refused: string[] = [];
       for (const r of reports) {
-        await this.accept(run, r.actionId, r.result);
+        try {
+          await this.accept(run, r.actionId, r.result);
+        } catch (err) {
+          if (!(err instanceof ProtocolError)) throw err;
+          refused.push(err.message);
+        }
         saveRun(this.home, run, this.now());
       }
+      if (refused.length > 0) throw new ProtocolError(`${refused.join(' ')}${reports.length > refused.length ? ' The other reports were saved. Call conclave_next.' : ''}`);
     });
     return this.next(runId);
   }
@@ -313,15 +331,19 @@ export class Council {
   async resume(input: { runId?: string; threadId?: string | null }): Promise<Action> {
     const threadId = input.threadId ?? this.opts.hostThreadId ?? null;
     const open = listRuns(this.home).filter((r) => !isOver(r));
-    const id = input.runId ?? (open.find((r) => threadId && r.threadId === threadId) ?? open[0])?.id;
-    if (!id) throw new ProtocolError('There is no unfinished run to resume.');
+    if (!input.runId && open.length === 0) throw new ProtocolError('There is no unfinished run to resume.');
+    // Another chat's run may hold private work and its own approvals, so it is never picked silently.
+    const id = input.runId ?? open.find((r) => threadId && r.threadId === threadId)?.id ?? (open.length === 1 && !open[0]!.threadId ? open[0]!.id : undefined);
+    if (!id) {
+      const list = open.slice(0, 5).map((r) => `${r.id} (${r.createdAt.slice(0, 16).replace('T', ' ')} UTC, ${r.projectDir ? path.basename(r.projectDir) : 'no project'})`);
+      throw new ProtocolError(`No unfinished run belongs to this chat. Ask the user which one to resume, then pass its runId: ${list.join('; ')}`);
+    }
     await withRun(this.home, id, async () => {
       const run = loadRun(this.home, id);
       if (run.status === 'waiting') {
         const early = run.schedule && Date.parse(run.schedule.runAt) > this.now().getTime() + 60_000;
         if (!early) {
-          run.status = 'running';
-          run.stop = null;
+          this.restart(run);
           run.schedule = null;
           run.notes.push('Resumed from its checkpoint.');
           audit(this.home, { event: 'run.resumed', runId: id }, this.now());
@@ -329,6 +351,14 @@ export class Council {
           // Resuming early means the user wants the choices back, not another blind try.
           run.status = 'stopped';
           run.schedule = null;
+        }
+      }
+      else if (run.status === 'stopped') {
+        run.ask = null; // The choices are built again, because time has passed.
+        if (run.stop?.resumeAt && Date.parse(run.stop.resumeAt) <= this.now().getTime()) {
+          this.restart(run);
+          run.notes.push('Resumed after the limit had reset.');
+          audit(this.home, { event: 'run.resumed', runId: id }, this.now());
         }
       }
       saveRun(this.home, run, this.now());
@@ -342,8 +372,19 @@ export class Council {
     if (isOver(run)) return;
     if (run.ask?.id === actionId) return this.acceptAnswers(run, result);
     if (run.schedule?.id === actionId) {
-      const text = typeof result === 'string' ? result : JSON.stringify(result ?? '');
-      run.schedule.arranged = !/"?error"?\s*[:=]|failed|denied/i.test(text);
+      let r: unknown = result;
+      if (typeof r === 'string') {
+        const text = r;
+        try {
+          r = JSON.parse(text);
+        } catch {
+          r = { error: /error|fail|denied|reject|unknown/i.test(text) ? text : null };
+        }
+      }
+      const o = (typeof r === 'object' && r !== null ? r : {}) as Record<string, unknown>;
+      // Without the scheduler the pause still stands; the user resumes by hand.
+      run.schedule.manual = Boolean(o.error || o.isError || o.status === 'failed');
+      run.schedule.arranged = true;
       return;
     }
     const attempt = run.attempts.find((a) => a.id === actionId);
@@ -351,7 +392,10 @@ export class Council {
       if (/^(?:ask|schedule)\.\d+$/.test(actionId)) return; // answered twice
       throw new ProtocolError(`Unknown actionId "${String(actionId).slice(0, 60)}". Call conclave_next to see what is expected.`);
     }
-    if (attempt.status !== 'issued' && attempt.status !== 'running') return; // duplicate or stale
+    if (attempt.status !== 'issued' && attempt.status !== 'running') {
+      audit(this.home, { event: 'report.late', runId: run.id, actionId }, this.now());
+      return; // duplicate or stale
+    }
 
     let value = result;
     if (typeof value === 'string') {
@@ -369,6 +413,10 @@ export class Council {
     const status = str('status') ?? (r.error || r.isError ? 'failed' : null);
     if (!status) throw new ProtocolError('That result has no status. Pass the delegate_task or task_status result unchanged.');
 
+    if (attempt.taskId && taskId && taskId !== attempt.taskId) {
+      audit(this.home, { event: 'report.stale', runId: run.id, actionId, taskId }, this.now());
+      return;
+    }
     const instance = str('providerInstanceId');
     const model = str('model');
     const executed = str('executedModel');
@@ -381,12 +429,10 @@ export class Council {
       await this.finish(run);
       return;
     }
-    if (!instance && status !== 'failed') throw new ProtocolError('That result does not say which account ran. Pass the full delegate_task or task_status result unchanged.');
-    if (attempt.taskId && taskId && taskId !== attempt.taskId) {
-      audit(this.home, { event: 'report.stale', runId: run.id, actionId, taskId }, this.now());
-      return;
-    }
+    if (status !== 'failed' && !(instance && model && (taskId || attempt.taskId))) throw new ProtocolError('That result does not say which account and model ran, or which task it was. Pass the full delegate_task or task_status result unchanged.');
+    if (executed && !sameModelName(executed, attempt.target.modelId)) audit(this.home, { event: 'model.alias', runId: run.id, actionId, wantModel: attempt.target.modelId, gotModel: executed }, this.now());
     if (taskId) attempt.taskId = taskId;
+    if (instance && model && attempt.taskId) attempt.matched = true;
     attempt.childThreadId = str('childThreadId') ?? attempt.childThreadId;
     attempt.executedModel = executed ?? attempt.executedModel;
     attempt.attention = r.hasPendingQuestion ? 'question' : r.pendingApproval ? 'approval' : null;
@@ -397,6 +443,16 @@ export class Council {
       return;
     }
     const message = [str('summary'), str('error'), str('message')].filter(Boolean).join('\n');
+    // T3 may have started the task even though the answer got lost. Asking again with the
+    // same request ID returns that task, so nothing is bought twice.
+    if (status === 'failed' && !attempt.taskId && (attempt.unclearStarts ?? 0) < 2) {
+      const kind = classifyFailure({ text: message, status, driver: attempt.target.driver, now: this.now() }).kind;
+      if (['timeout', 'overloaded', 'unknown'].includes(kind)) {
+        attempt.unclearStarts = (attempt.unclearStarts ?? 0) + 1;
+        audit(this.home, { event: 'task.unclear', runId: run.id, actionId, kind }, this.now());
+        return;
+      }
+    }
     await this.settle(run, attempt, status, message);
   }
 
@@ -405,9 +461,10 @@ export class Council {
     const stage = stageOf(run, attempt.stageId)!;
     attempt.endedAt = now.toISOString();
     const spent = settleUnits(attempt.target.units, now.getTime() - Date.parse(attempt.issuedAt));
-    const spend = () => updateUsage(this.home, (s) => recordSpend(s, { poolId: attempt.target.poolId, units: spent, runId: run.id, driver: attempt.target.driver, now }));
+    const spend = () => updateUsage(this.home, (s) => recordSpend(s, { poolId: attempt.target.poolId, units: spent, runId: run.id, key: `${run.id}/${attempt.id}`, driver: attempt.target.driver, now }));
 
-    const parsed = this.readResult(run, stage, attempt, message);
+    // A result only counts when a report proved who made it. That also saves work that T3 calls failed too late.
+    const parsed = attempt.matched ? this.readResult(run, stage, attempt, status === 'completed' ? message : '') : { ok: false as const, why: 'T3 never confirmed that this task ran.' };
     // A usable result file counts even when T3 reports a late failure.
     if (parsed.ok) {
       try {
@@ -430,6 +487,8 @@ export class Council {
       stage.endedAt = now.toISOString();
       attempt.status = 'done';
       audit(this.home, { event: 'task.done', runId: run.id, actionId: attempt.id, account: attempt.target.accountId, model: attempt.target.modelId }, now);
+      // The checkpoint comes first. A crash before it finds the artifact again; after it, only the cleanup is missing.
+      saveRun(this.home, run, now);
       if (attempt.workDir && run.base) await closeWorkspace(run.base, attempt.workDir);
       return;
     }
@@ -441,12 +500,9 @@ export class Council {
   }
 
   private readResult(run: Run, stage: StageState, attempt: Attempt, message: string): { ok: true; value: Record<string, unknown> } | { ok: false; why: string } {
-    let raw: string | null = null;
-    try {
-      if (fs.statSync(attempt.resultPath).size <= 2 * 1024 * 1024) raw = fs.readFileSync(attempt.resultPath, 'utf8');
-    } catch {
-      raw = message.includes('{') ? message : null;
-    }
+    const root = this.dir(run);
+    const file = readInside(root, path.relative(root, attempt.resultPath), 2 * 1024 * 1024);
+    const raw = file?.toString('utf8') ?? (message.includes('{') ? message : null);
     if (!raw) return { ok: false, why: 'It did not write the result file.' };
     const parsed = schemaFor(stage.role, run.intake.playbook).safeParse(parseResultFile(raw));
     if (!parsed.success) return { ok: false, why: `The result file did not match the contract: ${parsed.error.issues.slice(0, 3).map((i) => `${i.path.join('.') || 'file'}: ${i.message}`).join('; ')}` };
@@ -683,7 +739,7 @@ export class Council {
     if (run.ask) return this.askAction(run);
     const prefs = loadPreferences(this.home);
     if (run.approved.length === 0) {
-      const saved = run.askCount < 0 ? null : findSavedChoice(prefs, run, catalog);
+      const saved = run.chooseAccounts ? null : findSavedChoice(prefs, run, catalog);
       if (saved) {
         run.approved = saved.accounts;
         run.approvalSource = { chat: 'remembered for this chat', project: 'remembered for this project', everywhere: 'remembered everywhere' }[saved.scope];
@@ -695,6 +751,7 @@ export class Council {
       }
     }
     await this.makePlan(run, catalog);
+    if (run.status !== 'setup') return null;
     if (run.planOnly) {
       run.status = 'done';
       run.final = { trust: 'unverified', stageId: null, headline: 'Plan only. No child task was started.', answerPath: null, deliveredTo: null, patchPath: null, openFindings: [], partial: false };
@@ -724,7 +781,7 @@ export class Council {
   }
 
   private setAsk(run: Run, purpose: NonNullable<Run['ask']>['purpose'], questions: Array<Omit<Question, 'options'> & { options: Array<{ label: string; description: string; value: string }> }>): void {
-    run.askCount = Math.max(0, run.askCount) + 1;
+    run.askCount++;
     run.ask = {
       id: `ask.${run.askCount}`,
       purpose,
@@ -800,6 +857,7 @@ export class Council {
         ],
       },
     ];
+    run.chooseAccounts = true;
     const open = all.filter((q) => !(q.id in run.setupAnswers));
     this.setAsk(run, 'setup', open.slice(0, 4));
   }
@@ -827,7 +885,7 @@ export class Council {
       for (const part of parts) {
         // Some hosts join several choices into one string. Longest labels first, so "Work (2)" is not read as "Work".
         let text = part.trim();
-        const exact = labels.find((l) => l.toLowerCase() === text.toLowerCase());
+        const exact = labels.find((l) => l === text) ?? labels.find((l) => l.toLowerCase() === text.toLowerCase());
         if (exact) {
           picked.push(values[exact]!);
           continue;
@@ -1088,6 +1146,16 @@ export class Council {
       if (run.status !== 'running') return null;
       target = stage.choice!.chosen;
     }
+    if (!(await this.stillAllowed(run, target!))) {
+      const before = `${target!.accountId}::${target!.modelId}`;
+      await this.reroute(run, `${target!.nickname} is above the share you allow`);
+      if (run.status !== 'running') return null;
+      target = stage.choice!.chosen;
+      if (before === `${target.accountId}::${target.modelId}`) {
+        await this.stopRun(run, { reason: 'unroutable', headline: `No account is left for "${stage.title}"`, detail: 'Finished stages are saved.' });
+        return null;
+      }
+    }
     const n = run.attempts.filter((a) => a.stageId === stage.id).length + 1;
     const id = `${stage.id}.${n}`;
     const resultPath = this.dir(run, 'results', id, 'result.json');
@@ -1149,6 +1217,14 @@ export class Council {
     return attempt;
   }
 
+  /** The plan may be hours old: check the account, the effort cap and the pool share again. */
+  private async stillAllowed(run: Run, c: Candidate): Promise<boolean> {
+    const accounts = this.approvedAccounts(run, loadCatalog(this.home)!).filter((a) => a.id === c.accountId);
+    const input = await this.routeInput(run, accounts);
+    const need = { id: 'check', role: 'maker', effort: 'max', weights: {} } as unknown as RouteInput['stages'][number];
+    return candidatesFor(need, { ...input, stages: [need] }).some((x) => x.modelId === c.modelId);
+  }
+
   private async openBase(run: Run): Promise<Base> {
     if (!run.projectDir || !run.intake.changesProject) return { kind: 'empty', repoDir: null, commit: null };
     try {
@@ -1167,10 +1243,12 @@ export class Council {
     return stageId ? checksFor(run, stageId).map((c) => `- ${c.status.toUpperCase()} ${c.name}: ${c.summary}`) : [];
   }
 
-  private describeWork(run: Run, stage: StageState, name: string): { name: string; path?: string; text?: string } {
+  private describeWork(run: Run, stage: StageState, name: string, blind = false): { name: string; path?: string; text?: string } {
     const a = stage.artifact;
     if (!a) return { name, text: JSON.stringify(stage.result ?? {}, null, 2).slice(0, 60_000) };
     if (a.patchPath) return { name: `${name} (a patch; the changed files are next to it in "files")`, path: a.patchPath };
+    // The critic of a maths answer solves it first, so the work is a file to open later and not text in the brief.
+    if (a.files.length === 1 && a.files[0] === 'answer.md' && blind) return { name: `${name} (open it only after you have solved the problem yourself)`, path: path.join(a.dir, 'answer.md') };
     if (a.files.length === 1 && a.files[0] === 'answer.md') {
       const cites = (stage.result as MakerResult | null)?.citations ?? [];
       return { name, text: `${fs.readFileSync(path.join(a.dir, 'answer.md'), 'utf8')}${cites.length ? `\n\nSources:\n${cites.map((c) => `- ${c.url}: "${c.quote}" (for: ${c.claim})`).join('\n')}` : ''}` };
@@ -1208,7 +1286,7 @@ export class Council {
     const subject = stageOf(run, stage.subject);
     if (!subject) return { labels, inputs: [] };
     if (stage.role === 'repairer') return { labels, inputs: run.intake.producesFiles ? [] : [this.describeWork(run, subject, 'Current work')] };
-    return { labels, inputs: [this.describeWork(run, subject, 'The work to judge')] };
+    return { labels, inputs: [this.describeWork(run, subject, 'The work to judge', stage.role === 'critic' && run.intake.playbook === 'math')] };
   }
 
   /** Both judges' scores, with failed checks as the tie-break. Not a vote count: two judges tie too easily. */
@@ -1306,7 +1384,7 @@ export class Council {
       }
       copyTree(subject.artifact.dir, scratch);
       const checks: Check[] = [];
-      if (run.intake.isWebApp) checks.push(...(await verifyWebApp(scratch, this.dir(run, 'shots', stage.id), this.acceptance(run, subject))));
+      if (run.intake.isWebApp) checks.push(...(await verifyWebApp(scratch, this.dir(run, 'shots', stage.id), this.acceptance(run, subject), options)));
       const code = await verifyCode(scratch, options);
       return [...checks, ...(run.intake.isWebApp ? code.filter((c) => c.status !== 'skipped') : code)];
     } finally {
@@ -1321,7 +1399,7 @@ export class Council {
     const critic = this.critique(run)?.acceptance ?? [];
     return [
       { steps: architect, basis: 'independent' as const, strict: true },
-      { steps: critic, basis: 'independent' as const },
+      { steps: critic, basis: 'independent' as const, by: 'critic' as const },
       { steps: own, basis: 'author' as const },
     ].filter((s) => s.steps.length > 0);
   }
@@ -1389,11 +1467,7 @@ export class Council {
 
   private async acceptStopChoice(run: Run, value: string): Promise<void> {
     const stop = run.stop!;
-    const go = () => {
-      run.status = 'running';
-      run.stop = null;
-      if (run.stages.length === 0) run.status = 'setup';
-    };
+    const go = () => this.restart(run);
     if (value.startsWith('swap:') || value.startsWith('swapall:')) {
       const id = value.slice(value.indexOf(':') + 1);
       if (value.startsWith('swapall:')) run.autoSwap = true;
@@ -1416,10 +1490,7 @@ export class Council {
     if (value === 'retry') {
       const last = run.attempts.filter((a) => a.status === 'failed').at(-1);
       if (last) run.blocked = run.blocked.filter((b) => b !== `${last.target.accountId}::${last.target.modelId}`);
-      if (run.stages.every((s) => s.state === 'pending') && run.attempts.length === 0) run.stages = [];
-      go();
-      if (run.stages.length === 0) run.status = 'setup';
-      return;
+      return go();
     }
     if (value === 'more') {
       run.budget += 4;
@@ -1446,6 +1517,13 @@ export class Council {
     await this.finish(run);
   }
 
+  /** Go on after a stop. A run that never started plans again, so the user confirms the plan that will run. */
+  private restart(run: Run): void {
+    run.stop = null;
+    if (run.attempts.length === 0 && !run.confirmed) run.stages = [];
+    run.status = run.stages.length === 0 ? 'setup' : 'running';
+  }
+
   private pauseAction(run: Run): Action {
     const s = run.schedule!;
     if (!s.arranged) {
@@ -1462,7 +1540,7 @@ export class Council {
         },
       });
     }
-    const auto = loadCatalog(this.home)?.features.scheduledTasks === true;
+    const auto = loadCatalog(this.home)?.features.scheduledTasks === true && !s.manual;
     return this.base(run, undefined, {
       type: 'pause' as const,
       do: 'Tell the user the message, then end your turn.',
@@ -1538,8 +1616,7 @@ export class Council {
     }
     run.final = final;
     if (!judgedThis && !review && this.seriousFindings(run).length > 0 && stage.role === 'repairer') {
-      const n = this.seriousFindings(run).length;
-      run.notes.push(`The critic raised ${n} serious point${n === 1 ? '' : 's'}. A repair followed, and nobody reviewed it again.`);
+      run.notes.push(`Repaired after the critique, and not reviewed again: ${this.seriousFindings(run).map((f) => f.title).join('; ')}.`);
     }
     if (!ended) run.status = 'done';
     audit(this.home, { event: 'run.finished', runId: run.id, status: run.status, trust: final.trust, tasks: tasksUsed(run) }, this.now());
@@ -1586,12 +1663,31 @@ export class Council {
   }
 }
 
-/** Providers report aliases and dated names, so only a known different model or lab counts as a swap. */
+const TIERS = /(?:^|[^a-z])(opus|sonnet|haiku|pro|flash|mini|nano|lite|max|ultra|fast|small|medium|large)(?=$|[^a-z])/g;
+
+/**
+ * Whether T3 names a model that is not the chosen one. Providers use aliases and
+ * dated names, so it takes a real contradiction: another known model, lab, tier or version.
+ */
 export function isOtherModel(executed: string, wanted: string): boolean {
+  if (sameModelName(executed, wanted)) return false;
   const [a, b] = [resolveModelIdentity(executed).canonicalId, resolveModelIdentity(wanted).canonicalId];
   if (a !== null && b !== null) return a !== b;
   const labs = [inferLabFromLabel(executed), inferLabFromLabel(wanted)];
-  return !labs.includes('Unknown') && labs[0] !== labs[1];
+  if (!labs.includes('Unknown') && labs[0] !== labs[1]) return true;
+  const facts = (x: string) => {
+    const name = x.toLowerCase().replace(/^.*\//, '').replace(/[-_@]?20\d{2}-?\d{2}-?\d{2}/, '');
+    return { tier: [...name.matchAll(TIERS)].map((m) => m[1]).sort().join(), version: (name.match(/\d+/g) ?? []).join('.') };
+  };
+  const [x, y] = [facts(executed), facts(wanted)];
+  return Boolean((x.tier && y.tier && x.tier !== y.tier) || (x.version && y.version && x.version !== y.version));
+}
+
+/** Aliases such as a date suffix. Anything else is written to the audit log. */
+function sameModelName(a: string, b: string): boolean {
+  const plain = (x: string) => x.toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const [x, y] = [plain(a), plain(b)];
+  return x === y || (/^20\d{6}$|^latest$/.test(x.replace(y, '')) && x.startsWith(y));
 }
 
 export function slug(prompt: string): string {
@@ -1604,32 +1700,32 @@ export function slug(prompt: string): string {
 const SUBSTANTIVE = /^(?:tests|regression|citations|agreement|recompute|findings|web-flow-\d+)$/;
 
 /**
- * Only checks can earn "verified", and only when someone other than the author
- * (a tool, the project's own suite, another model) wrote what was checked.
+ * "Verified" is a promise, so it needs all of this: nothing failed, someone other
+ * than the author wrote the proof, and the proof is about the whole request.
  */
 export function trustOf(run: Run, checks: Check[], critic: CriticResult | null, judgedThis: boolean): FinalInfo['trust'] {
-  if (checks.some((c) => c.status === 'failed')) return 'issues';
-  if (judgedThis && critic?.verdict === 'revise' && critic.findings.some((f) => f.severity !== 'low')) return 'issues';
+  const serious = critic?.verdict === 'revise' ? critic.findings.filter((f) => f.severity !== 'low').length : 0;
+  if (checks.some((c) => c.status === 'failed') || (judgedThis && serious > 0)) return 'issues';
   const passed = checks.filter((c) => c.status === 'passed' && SUBSTANTIVE.test(c.id));
+  const approved = critic?.verdict === 'approve' && judgedThis;
+  const has = (id: string) => passed.some((c) => c.id === id);
+  if (passed.length === 0) return approved ? 'reviewed' : 'unverified';
   const outside = passed.filter((c) => c.basis !== 'author');
-  if (outside.length > 0 && !judgedThis && critic?.verdict === 'revise' && critic.findings.some((f) => f.severity !== 'low')) {
-    // Serious points were repaired and nobody looked again. Only a check that failed before and passes now proves the repair.
+
+  // Quotes that exist do not make a finding right, and the old tests say nothing about new behaviour.
+  if (outside.length === 0 || run.intake.playbook === 'review') return 'checked';
+  if (!judgedThis && serious > 0) {
+    // One serious point, and the critic's own test failed before and passes now: that proves the repair.
     const subject = run.stages.find((s) => s.role === 'critic' && s.state === 'done')?.subject;
     const before = subject ? checksFor(run, subject) : [];
-    return outside.some((c) => before.some((b) => b.id === c.id && b.status === 'failed')) ? 'verified' : 'checked';
+    return serious === 1 && outside.some((c) => c.by === 'critic' && before.some((b) => b.id === c.id && b.status === 'failed')) ? 'verified' : 'checked';
   }
-  if (outside.length > 0) return 'verified';
-  if (passed.length > 0) return 'checked';
-  return critic?.verdict === 'approve' && judgedThis ? 'reviewed' : 'unverified';
+  if (run.intake.playbook === 'math') return has('recompute') && has('agreement') ? 'verified' : 'checked';
+  if (run.intake.playbook === 'research') return approved ? 'verified' : 'checked';
+  if (run.intake.changesProject) return approved && (run.intake.playbook !== 'fix' || has('regression')) ? 'verified' : 'checked';
+  return 'verified';
 }
 
-export const TRUST_TEXT: Record<FinalInfo['trust'], { label: string; meaning: string }> = {
-  verified: { label: 'Verified', meaning: 'independent checks ran on this machine and passed' },
-  checked: { label: 'Checked', meaning: 'the checks passed, but part of the work has no independent confirmation' },
-  reviewed: { label: 'Reviewed', meaning: 'another model approved it; no automatic check applies' },
-  unverified: { label: 'Unverified', meaning: 'nothing confirmed it' },
-  issues: { label: 'Open issues', meaning: 'at least one check or serious finding is unresolved' },
-};
 
 const MAX_INLINE_ANSWER = 14_000;
 
@@ -1655,7 +1751,7 @@ export function finalMessage(run: Run): string {
     out.push(
       `**${review ? 'Findings' : 'Still open'}**\n${f.openFindings
         .slice(0, review ? 40 : 8)
-        .map((x) => `- **${x.severity}** ${x.title}${x.file ? ` (\`${x.file}${x.line ? `:${x.line}` : ''}\`)` : ''}${review ? `: ${x.detail}${x.fix ? ` Fix: ${x.fix}` : ''}${x.file && x.located === false ? ' _(quote not found in the code; treat with care)_' : ''}` : ''}`)
+        .map((x) => `- **${x.severity}** ${x.title}${x.file ? ` (\`${x.file}${x.line ? `:${x.line}` : ''}\`)` : ''}${review ? `: ${x.detail}${x.fix ? ` Fix: ${x.fix}` : ''}${x.file && x.located === false ? ' _(not confirmed in the code; treat with care)_' : ''}` : ''}`)
         .join('\n')}`,
     );
   }
@@ -1663,7 +1759,7 @@ export function finalMessage(run: Run): string {
     const checks = checksFor(run, f.stageId);
     const failed = checks.filter((c) => c.status === 'failed');
     const t = TRUST_TEXT[f.trust];
-    out.push(`**${t.label}**${f.partial ? ' (partial run)' : ''}: ${t.meaning}.${failed.length > 0 ? ` Failing: ${failed.map((c) => `${c.name} (${c.summary})`).join('; ')}` : ''}`);
+    out.push(`**${t.label}**${f.partial ? ' (partial run)' : ''}: ${trustMeaning(run)}.${failed.length > 0 ? ` Failing: ${failed.map((c) => `${c.name} (${c.summary})`).join('; ')}` : ''}`);
   }
   if (run.notes.length > 0) out.push(run.notes.map((n) => `- ${n}`).join('\n'));
   if (run.attempts.length > 0) out.push(`_Run ${run.id}: ${run.attempts.length} child task${run.attempts.length === 1 ? '' : 's'}._`);

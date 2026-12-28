@@ -4,7 +4,7 @@ import { writeFileAtomic } from '../storage.js';
 import { coverageOf, type Account, type CatalogModel } from './host.js';
 import { modelStages } from './plan.js';
 import { hasSeparatePools, poolLabel } from './pools.js';
-import { checksFor, stageOf, tasksUsed, type Run, type StageState } from './run.js';
+import { checksFor, stageOf, tasksUsed, TRUST_TEXT, trustMeaning, type Run, type StageState } from './run.js';
 import type { PoolUsage } from './usage.js';
 
 /**
@@ -158,21 +158,22 @@ const badge = (source: string, confidence?: string) =>
 function forecast(run: Run, accounts: Account[]): { html: string; rows: number } {
   const rows = run.forecast.filter((f) => f.after - f.before > 0.0005);
   if (rows.length === 0) return { html: '', rows: 0 };
-  const source = rows.every((r) => r.source === 'measured') ? 'measured' : 'estimated';
   const items = rows.map((f) => {
     const driver = accounts.find((a) => a.id === f.accountId)?.driver ?? '';
     const pool = hasSeparatePools(driver) ? ` <small>${esc(poolLabel(driver, f.poolId.split('::').at(-1)!))}</small>` : '';
     return `<li><span class="name">${esc(f.nickname)}${pool}</span><span class="bar" role="img" aria-label="${pct(f.before)} now, about ${pct(f.after)} after"><i class="add" style="width:${pct(f.after)}"></i><i style="width:${pct(f.before)};opacity:1"></i></span><span class="num">${pct(f.before)} → <b>~${pct(f.after)}</b></span></li>`;
   });
   return {
-    html: `<div class="head"><h3>Expected use of each ${esc(rows[0]!.window)} limit, repairs included</h3><span style="margin-top:18px">${badge(source)}</span></div><ul class="pools">${items.join('')}</ul>`,
+    html: `<div class="head"><h3>Expected use of each ${esc(rows[0]!.window)} limit, repairs included</h3><span style="margin-top:18px"><span class="pill">forecast${rows.every((r) => r.source === 'measured') ? ' from measured use' : ', estimated'}</span></span></div><ul class="pools">${items.join('')}</ul>`,
     rows: rows.length,
   };
 }
 
-function accountRows(input: CardInput, only?: Set<string>): { html: string; rows: number; measured: number } {
+function accountRows(input: CardInput, only?: Set<string>): { html: string; rows: number; measured: number; pools: number; asOf: string | null } {
   const colors = labColors(input.accounts);
   let measured = 0;
+  let count = 0;
+  let asOf: string | null = null;
   const items: string[] = [];
   for (const account of input.accounts) {
     if (only && !only.has(account.id)) continue;
@@ -189,14 +190,16 @@ function accountRows(input: CardInput, only?: Set<string>): { html: string; rows
       pools.set(u.poolId, p);
     }
     for (const { usage, labs, key } of pools.values()) {
+      count++;
       if (usage.source === 'measured') measured++;
+      if (usage.reading && (!asOf || usage.reading.at < asOf)) asOf = usage.reading.at;
       const separate = hasSeparatePools(account.driver) ? ` <small>${esc(poolLabel(account.driver, key))}</small>` : '';
       const dots = [...labs].sort().map((l) => `<span title="${esc(l)}">${dot(colors.get(l))}</span>`).join('');
       const state = usage.cooldownUntil ? `limit, ${usage.cooldownKnown ? 'resets' : 'retry'} ${untilText(usage.cooldownUntil, input.now)}` : `<b>${pct(usage.used)}</b> ${usage.source === 'measured' ? 'used' : 'est.'}`;
       items.push(`<li><span class="name">${dots}${esc(account.nickname)}${separate}</span><span class="bar" role="img" aria-label="${pct(usage.used)} used"><i class="${usage.cooldownUntil || usage.used > 0.9 ? 'full' : ''}" style="width:${usage.cooldownUntil ? '100%' : pct(usage.used)}"></i></span><span class="num">${state}</span></li>`);
     }
   }
-  return { html: `<ul class="pools">${items.join('')}</ul>`, rows: items.length, measured };
+  return { html: `<ul class="pools">${items.join('')}</ul>`, rows: items.length, measured, pools: count, asOf };
 }
 
 function coverage(accounts: Account[]): { html: string; rows: number } {
@@ -208,8 +211,10 @@ function coverage(accounts: Account[]): { html: string; rows: number } {
   };
 }
 
-function usageLine(input: CardInput): string {
-  return input.measured ? 'Usage is read from T3 Code, which asks the providers.' : `Usage is estimated from what Conclave has run. Other use of these accounts is not visible. ${input.usageNote}`;
+function usageLine(input: CardInput, asOf: string | null, mixed: boolean): string {
+  return input.measured && asOf
+    ? `Measured numbers come from T3 Code, which asks the providers (oldest reading ${new Date(asOf).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}).${mixed ? ' "est." is a guess: no reading, or work done here since the last one.' : ''}`
+    : `Usage is estimated from what Conclave has run. Other use of these accounts is not visible. ${input.usageNote}`;
 }
 
 function radarLine(run: Run | null, now: Date): string {
@@ -236,10 +241,10 @@ export function renderCard(input: CardInput): { title: string; html: string; hei
     const rows = accountRows(input);
     const cov = coverage(input.accounts);
     const labs = coverageOf(input.accounts.filter((a) => a.usable)).filter((r) => r.lab !== 'Unknown').length;
-    add(`<div class="head"><div><h2>${plural(input.accounts.filter((a) => a.usable).length, 'account')} found, ${plural(labs, 'lab')} within reach</h2>${input.kind === 'setup' ? '<p class="sub">Choose below. Accounts you leave out are never used.</p>' : ''}</div>${badge(rows.measured > 0 ? 'measured' : 'estimated')}</div>`, 48);
+    add(`<div class="head"><div><h2>${plural(input.accounts.filter((a) => a.usable).length, 'account')} found, ${plural(labs, 'lab')} within reach</h2>${input.kind === 'setup' ? '<p class="sub">Choose below. Accounts you leave out are never used.</p>' : ''}</div>${rows.measured > 0 && rows.measured < rows.pools ? '<span class="pill">partly measured</span>' : badge(rows.measured > 0 ? 'measured' : 'estimated')}</div>`, 48);
     add(`<div style="margin-top:14px">${rows.html}</div>`, 14 + rows.rows * 31);
     add(`<h3>Labs</h3>${cov.html}`, 50 + Math.ceil(cov.rows / 3) * 28);
-    add(`<p class="note">${esc(usageLine(input))}</p>`, 56);
+    add(`<p class="note">${esc(usageLine(input, rows.asOf, rows.measured < rows.pools))}</p>`, 56);
   } else if (run) {
     const stages = modelStages(run.stages) as StageState[];
     const always = stages.filter((s) => s.condition === 'always').length;
@@ -252,7 +257,7 @@ export function renderCard(input: CardInput): { title: string; html: string; hei
       add(`<div style="margin-top:18px">${r.html}</div>`, 18 + r.rows * 74);
       const f = forecast(run, input.accounts);
       add(f.html, 48 + f.rows * 31);
-      add(`<p class="note">${esc(radarLine(run, now))} ${esc(usageLine(input))}</p>`, 74);
+      add(`<p class="note">${esc(radarLine(run, now))} ${esc(usageLine(input, run.forecast.map((f) => f.asOf).filter((x) => x !== null).sort()[0] ?? null, run.forecast.some((f) => f.source !== 'measured')))}</p>`, 74);
     } else if (input.kind === 'progress') {
       title = 'Council progress';
       const done = stages.filter((s) => s.state === 'done').length;
@@ -277,14 +282,9 @@ export function renderCard(input: CardInput): { title: string; html: string; hei
       title = 'Council result';
       const f = run.final!;
       const cls = { verified: 'ok', checked: 'ok', reviewed: '', unverified: 'warn', issues: 'bad' }[f.trust];
-      const label = { verified: 'Verified', checked: 'Checked', reviewed: 'Reviewed', unverified: 'Unverified', issues: 'Open issues' }[f.trust];
-      const meaning = {
-        verified: 'Independent checks ran on this machine and passed.',
-        checked: 'The author’s own tests passed. Nothing independent confirmed it.',
-        reviewed: 'Another model approved it. No automatic check applies.',
-        unverified: 'Nothing confirmed this result.',
-        issues: 'At least one check or serious finding is unresolved.',
-      }[f.trust];
+      const { label } = TRUST_TEXT[f.trust];
+      const said = trustMeaning(run);
+      const meaning = esc(`${said[0]!.toUpperCase()}${said.slice(1)}.`);
       add(`<div class="head"><div><h2>${meaning}</h2><p class="sub">${mode} council, ${plural(tasksUsed(run), 'child task')}, ${duration(run.createdAt, run.updatedAt)}${f.partial ? '. Partial run.' : ''}</p></div><span class="pill ${cls}">${label}</span></div>`, 50);
       const checks = f.stageId ? checksFor(run, f.stageId) : [];
       if (checks.length > 0) {

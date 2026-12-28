@@ -10,7 +10,8 @@
 ## Your files
 
 - Makers work in private copies. Your folder, index, branches and stash do not change.
-- `.env` files, private keys, `.npmrc`, `.netrc` and credential files are left out of the copies.
+- `.env` files, private keys, `.npmrc`, `.netrc` and credential files are left out of the copies, tracked or not. Secrets that were ever committed stay in the project's Git history, which a child task can read. Remove them from the history if there are any.
+- Changes that contain links or submodules are refused, because they could point outside the project.
 - For an existing project you get a patch, and choose whether to apply it. New things go in a new folder with an unused name.
 
 A child task is a normal T3 agent. It *can* read what T3 lets it read. The private folder is an instruction, not a wall. For a wall, use T3's restricted permission modes; children then ask you for approval.
@@ -23,7 +24,7 @@ A child task is a normal T3 agent. It *can* read what T3 lets it read. The priva
 | macOS | `sandbox-exec`: no network, home unreadable, writes only in the workspace |
 | Windows | None. Use WSL2, or those checks are skipped |
 
-Conclave proves the sandbox works before using it. Without one, it does not run generated code, and the result says so, unless you set `allowUncontained`.
+Conclave proves the sandbox works before using it. Without one, it does not run generated code, and the result says so, unless you set `"allowUncontained": true` under `settings` in `~/.conclave/preferences.json` yourself. The chat agent cannot set it. The same goes for a browser that cannot start its own sandbox.
 
 On Ubuntu 24.04 and newer, AppArmor may block bubblewrap. `conclave doctor` then says the sandbox is not working. To allow only bubblewrap:
 

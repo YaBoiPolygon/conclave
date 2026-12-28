@@ -94,7 +94,7 @@ export function createServer(options: CouncilOptions = {}): McpServer {
     },
     ({ capabilities, runId }) =>
       guard(async () => {
-        const { catalog } = council.sync(capabilities);
+        const { catalog } = await council.sync(capabilities, runId);
         if (runId) return council.next(runId);
         return { usable: catalog.accounts.filter((a) => a.usable).map((a) => a.nickname), notUsable: catalog.accounts.filter((a) => !a.usable).map((a) => ({ account: a.nickname, why: a.unusableReason })), warnings: catalog.warnings };
       }),
@@ -124,7 +124,7 @@ export function createServer(options: CouncilOptions = {}): McpServer {
         const p = loadPreferences(home);
         return {
           card,
-          usage: view.probe.available ? 'measured by T3 Code' : `estimated. ${view.probe.reason}`,
+          usage: view.probe.available ? 'read from T3 Code; rows marked "est." in the card are estimates' : `estimated. ${view.probe.reason}`,
           syncedAt: view.catalog.syncedAt,
           remembered: {
             everywhere: p.everywhere && { accounts: names(p.everywhere.accounts), mode: p.everywhere.mode, strategy: p.everywhere.strategy },
@@ -142,7 +142,7 @@ export function createServer(options: CouncilOptions = {}): McpServer {
       description: 'Read or change settings, or forget remembered account choices. Change something only when the user asked for it.',
       inputSchema: {
         forget: z.enum(['chats', 'projects', 'everywhere', 'all']).optional(),
-        settings: SettingsSchema.partial().strict().optional().describe('hotSpares takes account IDs or nicknames.'),
+        settings: SettingsSchema.omit({ allowUncontained: true }).partial().strict().optional().describe('hotSpares takes account IDs or nicknames. Running generated code without a sandbox can only be allowed by the user, by hand; see docs/security.md.'),
       },
       annotations: write,
     },

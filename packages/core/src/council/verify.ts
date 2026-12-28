@@ -1,12 +1,14 @@
 import dns from 'node:dns/promises';
 import fs from 'node:fs';
 import http from 'node:http';
+import https from 'node:https';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { Readable } from 'node:stream';
 import { containment, runInSandbox, sanitizeDiagnostics, spawnBoundedSubprocess, type BoundedSpawnResult } from '../sandbox.js';
-import { assertPathInside, ensureDir } from '../storage.js';
+import { assertPathInside, ensureDir, readInside, writeInside } from '../storage.js';
 import type { BrowserStep, Finding } from './briefs.js';
 
 const require = createRequire(import.meta.url);
@@ -20,6 +22,8 @@ export interface Check {
   /** Who wrote what was checked: nobody (`tool`), another model, or the author. */
   basis: 'tool' | 'independent' | 'author';
   artifacts: string[];
+  /** Set when the critic wrote this test. */
+  by?: 'critic';
 }
 
 const check = (id: string, name: string, status: Check['status'], summary: string, basis: Check['basis'] = 'tool', artifacts: string[] = []): Check => ({
@@ -179,15 +183,16 @@ export interface AcceptanceSet {
   basis: 'independent' | 'author';
   /** The labels were agreed in the plan, so a missing one is a defect and not a wrong guess by the tester. */
   strict?: boolean;
+  by?: 'critic';
 }
 
-export async function verifyWebApp(dir: string, shotsDir: string, acceptance: AcceptanceSet[]): Promise<Check[]> {
-  const checks = await browserChecks(dir, shotsDir, acceptance, null);
+export async function verifyWebApp(dir: string, shotsDir: string, acceptance: AcceptanceSet[], options: Pick<ExecOptions, 'allowUncontained'> = { allowUncontained: false }): Promise<Check[]> {
+  const checks = await browserChecks(dir, shotsDir, acceptance, options, null);
   // One more try with the longest patience. A page that hangs by itself fails to load again, which is then its fault.
-  return checks.some((c) => c.id === 'web-runner' && /timeout/i.test(c.summary)) ? browserChecks(dir, shotsDir, acceptance, 8) : checks;
+  return checks.some((c) => c.id === 'web-runner' && /timeout/i.test(c.summary)) ? browserChecks(dir, shotsDir, acceptance, options, 8) : checks;
 }
 
-async function browserChecks(dir: string, shotsDir: string, acceptance: AcceptanceSet[], fixedPace: number | null): Promise<Check[]> {
+async function browserChecks(dir: string, shotsDir: string, acceptance: AcceptanceSet[], options: Pick<ExecOptions, 'allowUncontained'>, fixedPace: number | null): Promise<Check[]> {
   const root = fs.existsSync(path.join(dir, 'index.html')) ? dir : ['dist', 'public', 'build'].map((d) => path.join(dir, d)).find((d) => fs.existsSync(path.join(d, 'index.html')));
   if (!root) return [check('web-entry', 'Page exists', 'failed', 'There is no index.html to open.')];
   const browserInfo = await findBrowser();
@@ -202,13 +207,23 @@ async function browserChecks(dir: string, shotsDir: string, acceptance: Acceptan
     // Chromium's profile socket path has a short length limit; a long TMPDIR breaks startup.
     const env = Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined));
     if ((env.TMPDIR?.length ?? 0) > 40 && fs.existsSync('/tmp')) env.TMPDIR = '/tmp';
-    const args = ['--disable-gpu', '--disable-dev-shm-usage'];
+    const args = [
+      '--disable-gpu',
+      '--disable-dev-shm-usage',
+      // Request interception does not see WebSockets or WebRTC, so everything but our own server goes to a dead proxy.
+      '--proxy-server=http://127.0.0.1:9',
+      `--proxy-bypass-list=<-loopback>;${new URL(origin).host}`,
+      '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+    ];
     let note = '';
     let browser;
     try {
       browser = await chromium.launch({ executablePath: browserInfo.path, headless: true, chromiumSandbox: true, args, env });
-    } catch {
-      // Some containers and kernels cannot nest the browser's own sandbox. Pages still get no network.
+    } catch (err) {
+      // Some containers and kernels cannot nest the browser's own sandbox. The page is generated code, so that needs the user's consent.
+      if (!options.allowUncontained) {
+        return [check('web-browser', 'Browser checks', 'skipped', `The page was not opened, because the browser could not start with its sandbox. "/conclave doctor" explains the fix. ${err instanceof Error ? err.message.split('\n')[0] : ''}`)];
+      }
       browser = await chromium.launch({ executablePath: browserInfo.path, headless: true, chromiumSandbox: false, args, env });
       note = ' The browser ran without its own sandbox on this system.';
     }
@@ -275,6 +290,11 @@ async function browserChecks(dir: string, shotsDir: string, acceptance: Acceptan
 
       for (const [i, set] of acceptance.entries()) {
         if (set.steps.length === 0) continue;
+        const flowName = set.basis === 'independent' ? 'Main task works (independent test)' : 'Main task works (author’s test)';
+        if (!set.steps.some((x) => x.do === 'expect-text')) {
+          checks.push(check(`web-flow-${i + 1}`, flowName, 'skipped', 'This test never says what should appear, so passing it would prove nothing.', set.basis));
+          continue;
+        }
         await context.clearCookies();
         await open();
         await page.evaluate(() => (globalThis as unknown as { localStorage: { clear(): void } }).localStorage.clear());
@@ -288,16 +308,17 @@ async function browserChecks(dir: string, shotsDir: string, acceptance: Acceptan
         }
         const shot = path.join(shotsDir, `flow-${i + 1}.png`);
         await page.screenshot({ path: shot, fullPage: true }).catch(() => undefined);
-        checks.push(
-          check(
+        checks.push({
+          ...check(
             `web-flow-${i + 1}`,
-            set.basis === 'independent' ? 'Main task works (independent test)' : 'Main task works (author’s test)',
+            flowName,
             !failure ? 'passed' : set.basis === 'independent' && !set.strict && failure.startsWith('could not') ? 'skipped' : 'failed',
             failure ? `Step ${done + 1} of ${set.steps.length}: ${failure}.` : `All ${set.steps.length} steps passed.`,
             set.basis,
             fs.existsSync(shot) ? [shot] : [],
           ),
-        );
+          ...(set.by ? { by: set.by } : {}),
+        });
       }
       const own = errors.filter((e) => !/ERR_FAILED|ERR_BLOCKED/.test(e));
       checks.push(check('web-console', 'No console errors', own.length === 0 ? 'passed' : 'failed', own.length === 0 ? 'None logged.' : own.slice(0, 3).join('; ')));
@@ -354,7 +375,7 @@ export function detectTests(dir: string, files = walk(dir)): TestCommand | null 
   }
   if (files.includes('test.mjs')) return { label: 'test.mjs', command: process.execPath, args: ['test.mjs'], basis: 'author' };
   const nodeTests = files.filter((f) => /\.test\.(?:mjs|js|cjs)$/.test(f));
-  if (nodeTests.length > 0) return { label: `${nodeTests.length} Node test file(s)`, command: process.execPath, args: ['--test', ...nodeTests.slice(0, 100)], basis: 'author' };
+  if (nodeTests.length > 0) return { label: `${nodeTests.length} Node test file(s)`, command: process.execPath, args: ['--test', ...nodeTests.slice(0, 100).map((f) => `./${f}`)], basis: 'author' };
   if (files.some((f) => /(?:^|[/\\])test_[^/\\]*\.py$|_test\.py$/.test(f))) {
     const python = onPath(['python3', 'python']);
     if (python) {
@@ -408,8 +429,9 @@ export async function verifyCode(dir: string, options: ExecOptions): Promise<Che
   const scripts = files.filter((f) => /\.(?:mjs|cjs|js)$/.test(f)).slice(0, 60);
   const broken: string[] = [];
   for (const f of scripts) {
-    // `--check` parses without running anything, so it needs no sandbox.
-    const res = await spawnBoundedSubprocess(process.execPath, ['--check', f], { cwd: dir, timeoutMs: 10_000 });
+    // `--check` parses without running anything, so it needs no sandbox. The absolute path matters:
+    // a generated file may be called "--import=…", and Node would obey that.
+    const res = await spawnBoundedSubprocess(process.execPath, ['--check', path.resolve(dir, f)], { cwd: dir, timeoutMs: 10_000 });
     const looksLikeModule = /Cannot use import statement|Unexpected token 'export'/.test(res.stderr);
     if (res.exitCode !== 0 && !looksLikeModule) broken.push(`${f}: ${res.stderr.split('\n').find((l) => /Error/.test(l)) ?? 'syntax error'}`);
   }
@@ -418,67 +440,103 @@ export async function verifyCode(dir: string, options: ExecOptions): Promise<Che
   return checks;
 }
 
+/** Files that decide what a test run means. Whoever edits them decides the result. */
+const TEST_CONFIG = /(?:^|[/\\])(?:conftest\.py|pytest\.ini|tox\.ini|setup\.cfg|\.mocharc[^/\\]*|(?:vitest|jest|playwright|ava|karma)\.config\.[a-z]+)$/i;
+const COULD_NOT_RUN = /ERR_MODULE_NOT_FOUND|Cannot find module|does not provide an export|SyntaxError|ModuleNotFoundError|ImportError|Missing script|not found|No such file/i;
+
+function testScript(dir: string): string | null {
+  try {
+    return JSON.stringify((JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as { scripts?: Record<string, string> }).scripts ?? {});
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Project work: run the project's tests with and without the change. A suite
- * that already failed says nothing about the change, and that is reported.
+ * that already failed says nothing about the change, and that is reported. The
+ * suite only counts as independent if the author left it alone.
  */
 export async function verifyChange(input: { changedDir: string; baseDir: string; files: string[]; isFix: boolean; options: ExecOptions }): Promise<Check[]> {
   const { changedDir, baseDir, files, options } = input;
   if (files.length === 0) return [check('change', 'Something changed', 'failed', 'No file was changed.')];
   const tests = detectTests(changedDir);
   if (!tests) return [check('tests', 'Project tests', 'skipped', 'This project has no tests that Conclave knows how to run.')];
+
+  // Everything about the tests is decided and read before any generated code runs.
+  const baseFiles = new Set(walk(baseDir).map((f) => f.split(path.sep).join('/')));
+  const hadSuite = detectTests(baseDir) !== null && [...baseFiles].some((f) => TEST_FILE.test(f));
+  const suiteEdited = files.some((f) => baseFiles.has(f) && TEST_FILE.test(f)) || files.some((f) => TEST_CONFIG.test(f)) || testScript(changedDir) !== testScript(baseDir);
+  const basis: Check['basis'] = hadSuite && !suiteEdited ? 'tool' : 'author';
+  const newTests = files.flatMap((f) => {
+    const data = TEST_FILE.test(f) ? readInside(changedDir, f) : null;
+    return data ? [{ file: f, data }] : [];
+  });
+
   const after = await execute(changedDir, tests.command, tests.args, options, 180_000);
   if (!after) return [check('tests', 'Project tests', 'skipped', REFUSED)];
-  const checks: Check[] = [];
-  const newTests = files.filter((f) => TEST_FILE.test(f) && fs.existsSync(path.join(changedDir, f)));
-
   if (after.exitCode !== 0) {
-    const before = await execute(baseDir, tests.command, tests.args, options, 180_000);
+    const before = hadSuite ? await execute(baseDir, tests.command, tests.args, options, 180_000) : null;
     return [
       before && before.exitCode !== 0
         ? check('tests', 'Project tests', 'skipped', `They fail here even without the change, so they prove nothing either way: ${tail(before)}`)
-        : check('tests', 'Project tests', 'failed', `They passed before the change and fail now: ${tail(after)}`),
+        : check('tests', 'Project tests', 'failed', `${before ? 'They passed before the change and fail now' : 'They fail'}: ${tail(after)}`, basis),
     ];
   }
-  checks.push(check('tests', 'Project tests', 'passed', `${tests.label} passed with the change.`));
-  if (input.isFix) {
-    if (newTests.length === 0) checks.push(check('regression', 'Regression test', 'failed', 'No test was added that would catch this bug again.'));
-    else {
-      for (const f of newTests) {
-        ensureDir(path.dirname(path.join(baseDir, f)));
-        fs.copyFileSync(path.join(changedDir, f), path.join(baseDir, f));
-      }
-      const old = await execute(baseDir, tests.command, tests.args, options, 180_000);
-      checks.push(
-        old && old.exitCode !== 0
-          ? check('regression', 'Regression test', 'passed', 'The new test fails on the old code and passes on the new code.')
-          : check('regression', 'Regression test', 'failed', 'The new test also passes on the old code, so it does not show the bug.'),
-      );
-    }
-  }
+  const checks = [check('tests', 'Project tests', 'passed', `${tests.label} passed with the change.${hadSuite && suiteEdited ? ' The change also edits the existing tests or their setup.' : ''}`, basis)];
+  if (input.isFix) checks.push(await regressionCheck(baseDir, newTests, hadSuite, options));
   return checks;
+}
+
+/** The new test has to fail on the old code because of the bug, not because it cannot run there. */
+async function regressionCheck(baseDir: string, newTests: Array<{ file: string; data: Buffer }>, hadSuite: boolean, options: ExecOptions): Promise<Check> {
+  const say = (status: Check['status'], text: string) => check('regression', 'Regression test', status, text, 'author');
+  if (newTests.length === 0) return say('failed', 'No test was added that would catch this bug again.');
+  if (hadSuite) {
+    const own = detectTests(baseDir)!;
+    const clean = await execute(baseDir, own.command, own.args, options, 180_000);
+    if (!clean || clean.exitCode !== 0) return say('skipped', 'The project’s tests already failed before the fix, so the new test could not be compared.');
+  }
+  for (const t of newTests) writeInside(baseDir, t.file, t.data);
+  const withNew = detectTests(baseDir);
+  if (!withNew) return say('skipped', 'The old version has no way to run the new test.');
+  const old = await execute(baseDir, withNew.command, withNew.args, options, 180_000);
+  if (!old) return say('skipped', REFUSED);
+  if (old.exitCode === 0) return say('failed', 'The new test also passes on the old code, so it does not show the bug.');
+  if (old.timedOut || COULD_NOT_RUN.test(`${old.stdout}\n${old.stderr}`)) return say('skipped', 'The new test could not run on the old code, so it does not prove that the bug was there.');
+  return say('passed', 'The new test fails on the old code and passes on the new code.');
 }
 
 // --- Maths, research, review --------------------------------------------------
 
-function asNumber(text: string): number | null {
-  const t = text.replace(/[\s,$]|\\[,;! ]/g, '').replace(/^.*=/, '').replace(/^\\boxed\{(.*)\}$/, '$1');
-  const frac = t.match(/^(-?\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)$/) ?? t.match(/^(-?)\\[dt]?frac\{(\d+)\}\{(\d+)\}$/);
-  if (frac) return frac.length === 4 ? (frac[1] ? -1 : 1) * (Number(frac[2]) / Number(frac[3])) : Number(frac[1]) / Number(frac[2]);
-  return /^-?\d+(?:\.\d+)?(?:e-?\d+)?%?$/i.test(t) ? parseFloat(t) * (t.endsWith('%') ? 0.01 : 1) : null;
+/** A whole answer that is one number, with how many decimals it was given to (null: exact, like a fraction). */
+function asNumber(text: string): { value: number; decimals: number | null } | null {
+  let t = text.replace(/\\[,;! ]|[\s$]/g, '').replace(/^\\boxed\{(.*)\}$/, '$1').replace(/^[a-z](?:_\w+)?=/i, '').replace(/\.$/, '');
+  if (/^-?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(t)) t = t.replaceAll(',', '');
+  const frac = t.match(/^(-?)(\d+)\/(\d+)$/) ?? t.match(/^(-?)\\[dt]?frac\{(\d+)\}\{(\d+)\}$/);
+  if (frac) return Number(frac[3]) === 0 ? null : { value: ((frac[1] ? -1 : 1) * Number(frac[2])) / Number(frac[3]), decimals: null };
+  const m = t.match(/^-?\d+(?:\.(\d+))?(e-?\d+)?(%)?$/i);
+  if (!m) return null;
+  return m[3] ? { value: parseFloat(t) / 100, decimals: (m[1]?.length ?? 0) + 2 } : { value: parseFloat(t), decimals: m[2] ? 0 : (m[1]?.length ?? 0) };
+}
+
+/** Equal, or one is the other rounded to at least two decimals. */
+function sameNumber(a: { value: number; decimals: number | null }, b: { value: number; decimals: number | null }): boolean {
+  const gap = Math.abs(a.value - b.value);
+  if (gap <= 1e-12 * Math.max(1, Math.abs(a.value))) return true;
+  const decimals = Math.min(a.decimals ?? Infinity, b.decimals ?? Infinity);
+  return Number.isFinite(decimals) && decimals >= 2 && gap <= 0.500001 * 10 ** -decimals;
 }
 
 /** Compare two final answers. Only a clear match or a clear numeric conflict counts. */
 export function compareAnswers(author: string | null | undefined, independent: string | null | undefined): Check {
-  const name = 'Independent solution agrees';
+  const name = 'Second solver agrees';
   if (!author || !independent) return check('agreement', name, 'skipped', 'There was no second final answer to compare.', 'independent');
-  const norm = (s: string) => s.toLowerCase().replace(/\\(?:left|right|,|;|!)|[\s$.]/g, '');
+  const norm = (s: string) => s.toLowerCase().replace(/\\(?:left|right|,|;|!)|[\s$]/g, '').replace(/\.$/, '');
   const a = asNumber(author);
   const b = asNumber(independent);
-  if (norm(author) === norm(independent) || (a !== null && b !== null && Math.abs(a - b) <= 1e-3 * Math.max(1e-9, Math.abs(a), Math.abs(b)))) {
-    return check('agreement', name, 'passed', `Both reached ${author.slice(0, 80)}.`, 'independent');
-  }
-  if (a !== null && b !== null) return check('agreement', name, 'failed', `The author got ${author.slice(0, 80)}, the independent solver got ${independent.slice(0, 80)}.`, 'independent');
+  if (a && b ? sameNumber(a, b) : norm(author) === norm(independent)) return check('agreement', name, 'passed', `Both reached ${author.slice(0, 80)}.`, 'independent');
+  if (a && b) return check('agreement', name, 'failed', `The author got ${author.slice(0, 80)}, the second solver got ${independent.slice(0, 80)}.`, 'independent');
   return check('agreement', name, 'skipped', `The answers are written differently and need a human look: "${author.slice(0, 80)}" and "${independent.slice(0, 80)}".`, 'independent');
 }
 
@@ -506,15 +564,33 @@ function isPublicAddress(ip: string): boolean {
   return /^[23]/.test(v6);
 }
 
+/** Connect to the address that was checked, so a second DNS answer cannot point somewhere else. */
+function pinnedGet(url: string, address: string): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const family = net.isIPv6(address) ? 6 : 4;
+    const lookup = ((_host: string, o: { all?: boolean }, cb: (...a: unknown[]) => void) => (o.all ? cb(null, [{ address, family }]) : cb(null, address, family))) as unknown as net.LookupFunction;
+    const req = https.get(url, { lookup, agent: false, timeout: 10_000, headers: { 'user-agent': 'Mozilla/5.0 (compatible; citation-check)', accept: 'text/html,text/plain', 'accept-encoding': 'identity' } }, (res) => {
+      const status = res.statusCode ?? 500;
+      const headers = new Headers(Object.entries(res.headers).filter((h): h is [string, string] => typeof h[1] === 'string'));
+      const empty = status === 204 || status === 205 || status === 304;
+      if (empty) res.resume();
+      resolve(new Response(empty ? null : (Readable.toWeb(res) as never), { status, headers }));
+    });
+    req.on('timeout', () => req.destroy(new Error('timeout')));
+    req.on('error', reject);
+    AbortSignal.timeout(20_000).addEventListener('abort', () => req.destroy(new Error('timeout')));
+  });
+}
+
 /** Fetch one public page. URLs come from a model, so private hosts, odd ports and long queries are refused. */
-export async function fetchPublicPage(url: string, fetchImpl: typeof fetch = fetch, resolve = (h: string) => dns.lookup(h, { all: true })): Promise<string> {
+export async function fetchPublicPage(url: string, fetchImpl: (url: string, address: string) => Promise<Response> = pinnedGet, resolve = (h: string) => dns.lookup(h, { all: true })): Promise<string> {
   let current = url;
   for (let hop = 0; hop < 4; hop++) {
     const u = new URL(current);
     if (u.protocol !== 'https:' || u.port || u.username || u.password || u.search.length > 300) throw new Error('refused');
     const addresses = net.isIP(u.hostname) ? [{ address: u.hostname }] : await resolve(u.hostname);
     if (addresses.length === 0 || !addresses.every((a) => isPublicAddress(a.address))) throw new Error('refused');
-    const res = await fetchImpl(current, { redirect: 'manual', signal: AbortSignal.timeout(10_000), headers: { 'user-agent': 'Mozilla/5.0 (compatible; citation-check)', accept: 'text/html,text/plain' } });
+    const res = await fetchImpl(current, addresses[0]!.address);
     if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
       current = new URL(res.headers.get('location')!, current).toString();
       continue;
@@ -567,8 +643,16 @@ export async function verifyCitations(citations: Array<{ claim: string; url: str
   let found = 0;
   const missing: string[] = [];
   let unread = 0;
-  for (const c of citations.slice(0, 25)) {
-    if (!pages.has(c.url)) pages.set(c.url, load(c.url).then(plainText, () => null));
+  const urls = [...new Set(citations.map((c) => c.url))];
+  const next = async (): Promise<void> => {
+    for (let u = urls.shift(); u !== undefined; u = urls.shift()) {
+      const page = load(u).then(plainText, () => null);
+      pages.set(u, page);
+      await page;
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, next));
+  for (const c of citations) {
     const page = await pages.get(c.url)!;
     const quote = plainText(c.quote);
     if (page === null || page.length < 200) unread++;
@@ -578,31 +662,24 @@ export async function verifyCitations(citations: Array<{ claim: string; url: str
   const rest = unread > 0 ? ` ${unread} could not be read automatically.` : '';
   if (missing.length > 0) return check('citations', name, 'failed', `${missing.length} quote(s) not found on the cited page: ${missing.slice(0, 4).join('; ')}.${rest}`);
   if (found === 0) return check('citations', name, 'skipped', `None of the ${unread} cited pages could be read automatically.`);
-  return check('citations', name, 'passed', `${found} quote(s) found on the cited pages.${rest}`);
+  // An unread page is an unchecked claim, so the whole answer is not checked.
+  return check('citations', name, unread > 0 ? 'skipped' : 'passed', `${found} quote(s) found on the cited pages.${rest}`);
 }
 
 /** Review findings must point at code that exists. */
 export function verifyFindings(findings: Finding[], projectDir: string | null): { check: Check; confirmed: boolean[] } {
   const name = 'Findings point at real code';
   const squash = (s: string) => s.replace(/\s+/g, ' ').trim();
-  const located = findings.map((f) => Boolean(f.file));
   const confirmed = findings.map((f) => {
-    if (!f.file || !projectDir) return false;
-    try {
-      const rel = path.isAbsolute(f.file) ? path.relative(projectDir, f.file) : f.file;
-      const full = assertPathInside(projectDir, rel);
-      if (!fs.existsSync(full) || !fs.lstatSync(full).isFile()) return false;
-      if (!f.quote) return true;
-      return squash(fs.readFileSync(full, 'utf8')).includes(squash(f.quote));
-    } catch {
-      return false;
-    }
+    if (!f.file || !projectDir || !f.quote || squash(f.quote).length < 4) return false;
+    const rel = path.isAbsolute(f.file) ? path.relative(projectDir, f.file) : f.file;
+    const text = readInside(projectDir, rel)?.toString('utf8');
+    return text !== undefined && squash(text).includes(squash(f.quote));
   });
   if (findings.length === 0) return { check: check('findings', name, 'skipped', 'There are no findings to locate.'), confirmed };
-  if (!located.some(Boolean)) return { check: check('findings', name, 'skipped', 'No finding names a file.'), confirmed };
-  const bad = findings.filter((_, i) => located[i] && !confirmed[i]);
-  return {
-    check: check('findings', name, bad.length === 0 ? 'passed' : 'failed', bad.length === 0 ? `${confirmed.filter(Boolean).length} finding(s) located in the code.` : `${bad.length} finding(s) quote code that is not there: ${bad.slice(0, 3).map((f) => f.title).join('; ')}`),
-    confirmed,
-  };
+  const wrong = findings.filter((f, i) => f.file && f.quote && !confirmed[i]);
+  const loose = findings.filter((f, i) => !confirmed[i]).length - wrong.length;
+  const found = `${confirmed.filter(Boolean).length} finding(s) located in the code.`;
+  if (wrong.length > 0) return { check: check('findings', name, 'failed', `${wrong.length} finding(s) quote code that is not there: ${wrong.slice(0, 3).map((f) => f.title).join('; ')}`), confirmed };
+  return { check: check('findings', name, loose > 0 ? 'skipped' : 'passed', loose > 0 ? `${found} ${loose} give no file and quote to look for.` : found), confirmed };
 }

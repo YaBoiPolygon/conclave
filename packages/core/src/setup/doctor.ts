@@ -1,3 +1,4 @@
+import { parse as parseToml } from 'smol-toml';
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadCatalog, loadPreferences } from '../council/prefs.js';
@@ -17,7 +18,7 @@ export interface Finding {
   fix?: string;
 }
 
-/** Everything a setup problem can hide in. Reads only. */
+/** Everything a setup problem can hide in. Changes no setting; it may refresh the benchmark data. */
 export async function doctor(options: { home?: string; where?: SetupEnv } = {}): Promise<Finding[]> {
   const where = options.where ?? realEnv();
   const paths = appPaths(options.home);
@@ -43,7 +44,7 @@ export async function doctor(options: { home?: string; where?: SetupEnv } = {}):
       let has = false;
       try {
         const text = fs.readFileSync(target.path, 'utf8');
-        has = target.format === 'toml' ? text.includes(`[mcp_servers.${SERVER_NAME}]`) : Boolean((JSON.parse(text) as { mcpServers?: Record<string, unknown> }).mcpServers?.[SERVER_NAME]);
+        has = target.format === 'toml' ? Boolean((parseToml(text.replace(/^\uFEFF/, '')) as { mcp_servers?: Record<string, unknown> }).mcp_servers?.[SERVER_NAME]) : Boolean((JSON.parse(text.replace(/^\uFEFF/, '')) as { mcpServers?: Record<string, unknown> }).mcpServers?.[SERVER_NAME]);
       } catch {
         has = false;
       }

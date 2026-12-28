@@ -46,7 +46,7 @@ export interface MeasuredAccount {
 
 const UsageStateSchema = z.object({
   schemaVersion: z.literal(2),
-  events: z.array(z.object({ at: z.string(), poolId: z.string(), units: z.number(), runId: z.string() })).default([]),
+  events: z.array(z.object({ at: z.string(), poolId: z.string(), units: z.number(), runId: z.string(), key: z.string().optional() })).default([]),
   /** Learned units per window: poolId -> minutes -> capacity. */
   capacity: z.record(z.string(), z.record(z.string(), z.object({ units: z.number(), hits: z.number() }))).default({}),
   cooldowns: z
@@ -110,7 +110,10 @@ export interface PoolUsage {
   poolId: string;
   /** Used share of the tightest window, 0 to 1. */
   used: number;
+  /** `measured` only while `used` is exactly what the provider said. */
   source: UsageSource;
+  /** The provider's own number, kept apart from anything added here. */
+  reading: { used: number; at: string } | null;
   /** For measured: when T3 last asked the provider. */
   asOf: string | null;
   window: string;
@@ -130,8 +133,18 @@ function capacityOf(state: UsageState, poolId: string, window: { id: 'short' | '
     : { units: Math.max(PRIOR_CAPACITY[window.id] * planSize, learned?.units ?? 0), learned: false };
 }
 
-export function unitsWithin(state: UsageState, poolId: string, minutes: number, now: Date): number {
-  const since = now.getTime() - minutes * 60_000;
+/** A limit that has passed emptied its window, so work from before it no longer counts there. */
+function lastReset(state: UsageState, poolId: string, driver: string, minutes: number, now: Date): number {
+  const c = state.cooldowns[poolId];
+  if (!c || Date.parse(c.until) > now.getTime()) return 0;
+  const windows = profileFor(driver).windows;
+  const horizon = Date.parse(c.until) - Date.parse(c.recordedAt);
+  const hit = c.known ? (windows.find((w) => horizon <= w.minutes * 60_000) ?? windows.at(-1)!) : windows[0]!;
+  return minutes <= hit.minutes ? Date.parse(c.until) : 0;
+}
+
+export function unitsWithin(state: UsageState, poolId: string, minutes: number, now: Date, after = 0): number {
+  const since = Math.max(after, now.getTime() - minutes * 60_000);
   return state.events.filter((e) => e.poolId === poolId && Date.parse(e.at) >= since).reduce((sum, e) => sum + e.units, 0);
 }
 
@@ -171,12 +184,13 @@ export function poolUsage(input: {
   let guess: PoolUsage | null = null;
   for (const window of profileFor(account.driver).windows) {
     const capacity = capacityOf(state, poolId, window, input.planSize ?? 1);
-    const used = unitsWithin(state, poolId, window.minutes, now) / capacity.units;
+    const used = unitsWithin(state, poolId, window.minutes, now, lastReset(state, poolId, account.driver, window.minutes, now)) / capacity.units;
     if (!guess || used > guess.used) {
       guess = {
         poolId,
         used: Math.min(1, used),
         source: 'estimated',
+        reading: null,
         asOf: null,
         window: window.label,
         resetsAt: null,
@@ -188,21 +202,24 @@ export function poolUsage(input: {
   }
   if (!live || windows.length === 0) return guess!;
 
-  const tight = [...windows].sort((a, b) => b.usedPercent - a.usedPercent)[0]!;
-  const reset = tight.resetsAt && Date.parse(tight.resetsAt) <= now.getTime();
-  // Count what this machine spent since T3 last asked the provider.
+  // A window whose reset has passed is empty now, whatever the old reading says. The others still bind.
+  const current = windows.map((w) => ({ w, reset: Boolean(w.resetsAt && Date.parse(w.resetsAt) <= now.getTime()) }));
+  const tight = current.sort((a, b) => (b.reset ? 0 : b.w.usedPercent) - (a.reset ? 0 : a.w.usedPercent))[0]!;
+  // What this machine spent since T3 last asked the provider is a guess on top of the reading.
   const since = Date.parse(live.checkedAt);
   const extra = state.events.filter((e) => e.poolId === poolId && Date.parse(e.at) > since).reduce((sum, e) => sum + e.units, 0);
-  const perUnit = guess!.perUnit;
+  const exact = extra === 0 && !tight.reset;
+  const base = tight.reset ? 0 : tight.w.usedPercent / 100;
   return {
     poolId,
-    used: Math.min(1, (reset ? 0 : tight.usedPercent / 100) + extra * perUnit),
-    source: 'measured',
+    used: Math.min(1, base + extra * guess!.perUnit),
+    source: exact ? 'measured' : 'estimated',
+    reading: tight.reset ? null : { used: base, at: live.checkedAt },
     asOf: live.checkedAt,
-    window: tight.label,
-    resetsAt: reset ? null : (tight.resetsAt ?? null),
-    perUnit,
-    confidence: 'measured',
+    window: tight.w.label,
+    resetsAt: tight.reset ? null : (tight.w.resetsAt ?? null),
+    perUnit: guess!.perUnit,
+    confidence: exact ? 'measured' : guess!.confidence,
     ...cool,
   };
 }
@@ -239,8 +256,10 @@ export function recordLimitHit(state: UsageState, input: { poolId: string; drive
   return until;
 }
 
-export function recordSpend(state: UsageState, input: { poolId: string; units: number; runId: string; driver: string; now: Date }): void {
-  state.events.push({ at: input.now.toISOString(), poolId: input.poolId, units: input.units, runId: input.runId });
+export function recordSpend(state: UsageState, input: { poolId: string; units: number; runId: string; driver: string; now: Date; key?: string }): void {
+  // A replay after a crash must not count the same task twice.
+  if (input.key && state.events.some((e) => e.key === input.key)) return;
+  state.events.push({ at: input.now.toISOString(), poolId: input.poolId, units: input.units, runId: input.runId, ...(input.key ? { key: input.key } : {}) });
   const cutoff = input.now.getTime() - 32 * 86_400_000;
   state.events = state.events.filter((e) => Date.parse(e.at) > cutoff).slice(-5000);
   // Spending past the believed capacity without a limit proves it was too low.

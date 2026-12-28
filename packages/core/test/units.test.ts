@@ -2,9 +2,14 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import {
   analyzeRequest,
+  verifyCode,
+  writeInside,
+  readInside,
+  isOtherModel,
+  CriticResultSchema,
   applyPatch,
   buildSyntheticTestRadarSnapshot,
   captureArtifact,
@@ -129,7 +134,9 @@ describe('usage', () => {
     recordSpend(s, { poolId, units: 4, runId: 'r', driver: 'codex', now });
     const m = new Map([[account.id, { checkedAt: '2026-12-28T11:00:00.000Z', windows: [{ id: 'w', kind: 'rolling', label: 'Weekly', usedPercent: 30 }] }]]);
     const u = read(s, m);
-    expect(u.source).toBe('measured');
+    // The sum is a guess; the provider's own number stays beside it.
+    expect(u.source).toBe('estimated');
+    expect(u.reading?.at).toBe('2026-12-28T11:00:00.000Z');
     expect(u.used).toBeCloseTo(0.4, 5);
   });
   it('never runs "t3 usage" on a version that would open a project instead', async () => {
@@ -257,6 +264,11 @@ describe('checks without a browser', () => {
     expect(compareAnswers('3/4', '0.75').status).toBe('passed');
     expect(compareAnswers('x = 12', '12').status).toBe('passed');
     expect(compareAnswers('12', '13').status).toBe('failed');
+    expect(compareAnswers('1.2', '12').status).toBe('failed');
+    expect(compareAnswers('1000', '1001').status).toBe('failed');
+    expect(compareAnswers('3.14', '3.14159').status).toBe('passed');
+    expect(compareAnswers('1,234', '1234').status).toBe('passed');
+    expect(compareAnswers('x=1,y=4', 'x=5,y=4').status).toBe('skipped');
     expect(compareAnswers('n(n+1)/2', '(n^2+n)/2').status).toBe('skipped');
     expect(compareAnswers('1', null).status).toBe('skipped');
   });
@@ -299,5 +311,101 @@ describe('cards', () => {
     expect(html).not.toContain('<img src=x');
     expect(html).toContain('estimated');
     expect(html).not.toMatch(/\d(?:s|l|d)?vh\b|height:\s*100%|#[0-9a-f]{6}\b/i);
+  });
+});
+
+describe('after the independent reviews', () => {
+  const dirs: string[] = [];
+  const dir = () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'conclave-review-'));
+    dirs.push(d);
+    return d;
+  };
+  afterEach(() => dirs.splice(0).forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
+
+  it('never lets a generated file name become a Node flag', async () => {
+    const d = dir();
+    const proof = path.join(d, 'ran');
+    const evil = path.join('--import=data:text', "javascript,import('node:fs').then(f=>f.writeFileSync('ran','x'));(1)?.mjs");
+    fs.mkdirSync(path.join(d, path.dirname(evil)));
+    fs.writeFileSync(path.join(d, evil), 'export const a = 1;');
+    // The trap works: this is what Node does with the bare name.
+    execFileSync(process.execPath, ['--check', evil], { cwd: d, stdio: 'ignore' });
+    expect(fs.existsSync(proof)).toBe(true);
+    fs.rmSync(proof);
+    await verifyCode(d, { allowUncontained: false });
+    expect(fs.existsSync(proof)).toBe(false);
+  });
+
+  it('tells a swapped model from an alias', () => {
+    expect(isOtherModel('claude-sonnet-5-5-20260901', 'claude-sonnet-5-5')).toBe(false);
+    expect(isOtherModel('claude-haiku-5-5', 'claude-sonnet-5-5')).toBe(true);
+    expect(isOtherModel('zephyr-mini-9', 'zephyr-ultra-9')).toBe(true);
+    expect(isOtherModel('internal-alias', 'zephyr-ultra-9')).toBe(false);
+  });
+
+  it('reads and writes only real files inside the folder', () => {
+    const d = dir();
+    const out = dir();
+    fs.writeFileSync(path.join(out, 'secret.txt'), 'secret');
+    fs.symlinkSync(out, path.join(d, 'link'));
+    expect(readInside(d, 'link/secret.txt')).toBeNull();
+    writeInside(d, 'link/new.txt', 'x');
+    expect(fs.readdirSync(out)).toEqual(['secret.txt']);
+  });
+
+  it('keeps secrets and links out of patches, and finds a captured artifact again', async () => {
+    const repo = dir();
+    const run = dir();
+    const sh = (...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...a], { cwd: repo, stdio: 'pipe' });
+    sh('init', '-q');
+    fs.writeFileSync(path.join(repo, 'a.js'), 'old');
+    fs.writeFileSync(path.join(repo, '.npmrc'), 'token=committed');
+    fs.writeFileSync(path.join(repo, '.env.example'), 'KEY=');
+    sh('add', '-A');
+    sh('commit', '-qm', 'x');
+    fs.writeFileSync(path.join(repo, '.npmrc'), 'token=local');
+    const base = await captureBase(repo, run);
+    const work = path.join(run, 'work');
+    await openWorkspace(base, work, null);
+    expect(fs.existsSync(path.join(work, '.npmrc'))).toBe(false);
+    expect(fs.existsSync(path.join(work, '.env.example'))).toBe(true);
+    fs.writeFileSync(path.join(work, 'a.js'), 'new');
+    fs.writeFileSync(path.join(work, '.env'), 'KEY=x');
+    const first = await captureArtifact(base, work, path.join(run, 'out'));
+    expect(first.files).toEqual(['a.js']);
+    expect(fs.readFileSync(first.patchPath!, 'utf8')).not.toContain('KEY=x');
+    await closeWorkspace(base, work);
+    expect(await captureArtifact(base, work, path.join(run, 'out'))).toEqual(first);
+    await openWorkspace(base, work, null);
+    fs.symlinkSync('/etc/passwd', path.join(work, 'notes.txt'));
+    await expect(captureArtifact(base, work, path.join(run, 'out2'))).rejects.toThrow(/Links/);
+    await closeWorkspace(base, work);
+  });
+
+  it('counts a task once, and lets a weekly limit outlast a session reset', () => {
+    const now = new Date('2026-12-28T12:00:00Z');
+    const s = emptyUsage();
+    for (let i = 0; i < 2; i++) recordSpend(s, { poolId: 'p', units: 3, runId: 'r', driver: 'codex', now, key: 'r/draft.1' });
+    expect(s.events).toHaveLength(1);
+    const catalog = normalizeCapabilities(capabilities([provider('codex', 'codex', 'Work', [MODELS.astra])]), now).catalog;
+    const account = catalog.accounts[0]!;
+    const windows = [
+      { id: 's', kind: 'rolling', label: 'Session', usedPercent: 100, resetsAt: '2026-12-28T11:59:00Z' },
+      { id: 'w', kind: 'rolling', label: 'Weekly', usedPercent: 97, resetsAt: '2027-01-01T00:00:00Z' },
+    ];
+    const u = poolUsage({ state: emptyUsage(), measured: new Map([[account.id, { checkedAt: '2026-12-28T11:00:00Z', windows }]]), account, model: account.models[0]!, now });
+    expect(u).toMatchObject({ used: 0.97, source: 'measured', window: 'Weekly' });
+  });
+
+  it('gives every account a label of its own', () => {
+    const list = ['Work', 'work', 'Work', 'Work (2)', 'None of these'].map((n, i) => provider(`p${i}`, 'codex', n, [MODELS.astra]));
+    const names = normalizeCapabilities(capabilities(list), new Date()).catalog.accounts.map((a) => a.nickname.toLowerCase());
+    expect(new Set([...names, 'none of these']).size).toBe(6);
+  });
+
+  it('ends a browser test at its first unreadable step', () => {
+    const r = CriticResultSchema.parse({ verdict: 'approve', summary: 's', acceptance: [{ do: 'click', name: 'Go' }, { do: 'expect-text' }, { do: 'click', name: 'Never' }] });
+    expect(r.acceptance).toHaveLength(1);
   });
 });

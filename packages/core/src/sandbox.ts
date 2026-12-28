@@ -248,13 +248,7 @@ function buildBwrapArgs(opts: SandboxExecOptions): string[] {
     const cmdReal = fs.realpathSync(opts.command);
     const coveredBySys = sysPaths.some((sp) => cmdReal === sp || cmdReal.startsWith(`${sp}/`));
     if (!coveredBySys) {
-      const binDir = path.dirname(cmdReal);
-      const runtimePrefix = path.basename(binDir) === 'bin' ? path.dirname(binDir) : binDir;
-      if (runtimePrefix !== '/' && runtimePrefix !== os.homedir()) {
-        roBindIfExists(runtimePrefix);
-      } else {
-        roBindIfExists(binDir);
-      }
+      roBindIfExists(toolRoot(path.dirname(cmdReal)));
       if (opts.command !== cmdReal) {
         roBindIfExists(path.dirname(opts.command));
       }
@@ -294,30 +288,39 @@ export function buildSeatbeltProfile(opts: { workspace: string; tmp: string; hom
     '(allow default)',
     ...(opts.allowNetwork ? [] : ['(deny network*)']),
     '(deny file-write*)',
-    `(deny file-read-data (subpath ${q(opts.home)}) (subpath ${q(opts.hostTmp)}))`,
+    `(deny file-read-data (subpath ${q(opts.home)}) (subpath ${q(opts.hostTmp)}) (subpath "/private/tmp"))`,
+    // Names of temp files only, not their content.
+    `(allow file-read-data (literal ${q(opts.hostTmp)}))`,
     ...opts.readable.map((p) => `(allow file-read* (subpath ${q(p)}))`),
     `(allow file-read* file-write* (subpath ${q(opts.workspace)}) (subpath ${q(opts.tmp)}))`,
     '(allow file-write* (literal "/dev/null") (literal "/dev/tty") (literal "/dev/stdout") (literal "/dev/stderr"))',
   ].join('\n');
 }
 
+/** The folder a runtime needs, unless that would show the user's own files. */
+function toolRoot(binDir: string): string {
+  const prefix = path.basename(binDir) === 'bin' ? path.dirname(binDir) : binDir;
+  const home = os.homedir();
+  const broad = prefix === '/' || home === prefix || home.startsWith(prefix + path.sep) || prefix === path.join(home, '.local');
+  return broad ? binDir : prefix;
+}
+
 function runtimePrefix(command: string): string[] {
   if (!path.isAbsolute(command) || !fs.existsSync(command)) return [];
-  const dir = path.dirname(fs.realpathSync(command));
-  const prefix = path.basename(dir) === 'bin' ? path.dirname(dir) : dir;
-  return prefix === '/' || prefix === os.homedir() ? [dir] : [prefix];
+  return [toolRoot(path.dirname(fs.realpathSync(command)))];
 }
 
 async function runInSeatbelt(options: SandboxExecOptions): Promise<BoundedSpawnResult> {
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'conclave-tmp-')));
-  const workspace = fs.realpathSync(options.workspaceDir);
-  const links: string[] = [];
+  // The work runs in a copy below the temp folder. macOS resolves the current folder by
+  // listing every parent, so the parents must be listable, and the home folder must not be.
+  const workspace = path.join(tmp, 'work');
   try {
+    fs.cpSync(fs.realpathSync(options.workspaceDir), workspace, { recursive: true, verbatimSymlinks: true });
     for (const mount of options.readOnlyMounts ?? []) {
       const link = path.join(workspace, mount.guest);
       if (!fs.existsSync(mount.host) || fs.existsSync(link)) continue;
       fs.symlinkSync(fs.realpathSync(mount.host), link);
-      links.push(link);
     }
     const profile = buildSeatbeltProfile({
       workspace,
@@ -334,7 +337,6 @@ async function runInSeatbelt(options: SandboxExecOptions): Promise<BoundedSpawnR
       signal: options.signal,
     });
   } finally {
-    for (const link of links) fs.rmSync(link, { force: true });
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 }
@@ -349,7 +351,11 @@ export async function runInSandbox(options: SandboxExecOptions): Promise<Bounded
   if (kind === 'seatbelt') return runInSeatbelt(options);
   if (kind === 'none') throw new Error('No containment is available on this operating system.');
   for (const mount of options.readOnlyMounts ?? []) {
-    if (fs.existsSync(mount.host)) fs.mkdirSync(path.join(options.workspaceDir, mount.guest), { recursive: true });
+    if (!fs.existsSync(mount.host)) continue;
+    const at = path.join(options.workspaceDir, mount.guest);
+    const st = fs.lstatSync(at, { throwIfNoEntry: false });
+    if (st && !st.isDirectory()) fs.rmSync(at);
+    fs.mkdirSync(at, { recursive: true });
   }
   return spawnBoundedSubprocess('bwrap', buildBwrapArgs(options), {
     cwd: options.workspaceDir,
@@ -384,7 +390,7 @@ export async function verifySandboxContainment(nodeExecutable = process.execPath
       const net = require('node:net');
       const blocked = (f) => { try { f(); return false; } catch { return true; } };
       const out = {
-        write: !blocked(() => fs.writeFileSync('ok.txt', 'ok')),
+        write: !blocked(() => { process.cwd(); fs.writeFileSync('ok.txt', 'ok'); }),
         hostWrite: blocked(() => fs.writeFileSync(${JSON.stringify(`${canary}.escape`)}, 'x')) || !fs.existsSync(${JSON.stringify(canary)}),
         hostRead: blocked(() => fs.readFileSync(${JSON.stringify(canary)}, 'utf8')),
         home: blocked(() => fs.readdirSync(${JSON.stringify(os.homedir())})),
