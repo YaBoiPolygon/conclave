@@ -60,6 +60,19 @@ export function classifyFailure(input: { text: string; status?: string; driver?:
   return { kind: 'unknown', resetAt: null, evidence: text.slice(0, 200).replace(/\s+/g, ' ').trim() || 'No message was given.' };
 }
 
+/**
+ * T3's summary of a failed task can say "quota reached" while only the child's own last message
+ * says when it resets. That message is model text, so it counts only when it is a short limit notice.
+ */
+export function withLastMessage(input: Parameters<typeof classifyFailure>[0], lastMessage: string | null): Failure {
+  const failure = classifyFailure(input);
+  const limited = failure.kind === 'quota_exhausted' || failure.kind === 'rate_limited';
+  if (!lastMessage || lastMessage.length > 600 || failure.resetAt || !(limited || failure.kind === 'unknown')) return failure;
+  const last = classifyFailure({ ...input, text: lastMessage });
+  if (last.kind !== 'quota_exhausted' && last.kind !== 'rate_limited') return failure;
+  return limited ? { ...failure, resetAt: last.resetAt } : last;
+}
+
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
 /** Offset of `timeZone` from UTC at `at`, in ms. */

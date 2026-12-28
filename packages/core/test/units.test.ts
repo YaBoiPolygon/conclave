@@ -15,6 +15,7 @@ import {
   captureArtifact,
   captureBase,
   classifyFailure,
+  withLastMessage,
   closeWorkspace,
   compareAnswers,
   emptyUsage,
@@ -99,6 +100,13 @@ describe('failure messages', () => {
     expect(f.resetAt).toBeNull();
   });
   it('treats RESOURCE_EXHAUSTED as quota only where that is what it means', () => {
+    // T3 0.1.8 drops the reset time from the summary; the child's own last message still has it.
+    const input = { text: 'You have reached your Antigravity quota for this period.', status: 'failed', driver: 'antigravity', now };
+    const notice = 'Usage Limit Reached\n\nYou have reached your current quota for this period. Your limit will reset in 2 days, 21 hours.';
+    expect(withLastMessage(input, notice)).toMatchObject({ kind: 'quota_exhausted', resetAt: new Date(now.getTime() + 69 * 3_600_000).toISOString() });
+    expect(withLastMessage({ ...input, text: 'Provider turn failed.' }, notice).kind).toBe('quota_exhausted');
+    expect(withLastMessage({ ...input, text: 'Not logged in' }, notice).kind).toBe('auth');
+    expect(withLastMessage({ ...input, text: 'Provider turn failed.' }, `${'An essay about quotas. '.repeat(40)}${notice}`).kind).toBe('unknown');
     expect(classifyFailure({ text: 'RESOURCE_EXHAUSTED', driver: 'antigravity' }).kind).toBe('quota_exhausted');
     expect(classifyFailure({ text: 'RESOURCE_EXHAUSTED', driver: 'other' }).kind).toBe('rate_limited');
   });

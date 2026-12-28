@@ -20,7 +20,7 @@ import {
 } from './briefs.js';
 import { writeCard, type Card, type CardKind } from './cards.js';
 import { coverageOf, normalizeCapabilities, poolIdOf, type Account, type Catalog, type CatalogModel } from './host.js';
-import { classifyFailure, type Failure } from './limits.js';
+import { classifyFailure, withLastMessage, type Failure } from './limits.js';
 import { analyzeRequest, buildPlan, EXTRA_DRAFT_LIMIT, modelStages, PLAYBOOKS, resolveMode, type Playbook } from './plan.js';
 import { hasSeparatePools, poolLabel } from './pools.js';
 import { findSavedChoice, loadCatalog, loadPreferences, rememberChoice, saveCatalog, savePreferences, type Mode, type ModeChoice, type Remember, type Settings, type Strategy } from './prefs.js';
@@ -453,10 +453,10 @@ export class Council {
         return;
       }
     }
-    await this.settle(run, attempt, status, message);
+    await this.settle(run, attempt, status, message, status === 'failed' ? str('lastMessage') : null);
   }
 
-  private async settle(run: Run, attempt: Attempt, status: string, message: string): Promise<void> {
+  private async settle(run: Run, attempt: Attempt, status: string, message: string, lastMessage: string | null): Promise<void> {
     const now = this.now();
     const stage = stageOf(run, attempt.stageId)!;
     attempt.endedAt = now.toISOString();
@@ -492,7 +492,7 @@ export class Council {
       if (attempt.workDir && run.base) await closeWorkspace(run.base, attempt.workDir);
       return;
     }
-    const failure = classifyFailure({ text: message, status, driver: attempt.target.driver, now });
+    const failure = withLastMessage({ text: message, status, driver: attempt.target.driver, now }, lastMessage);
     const malformed = failure.kind === 'unknown' && status === 'completed';
     if (malformed) failure.evidence = parsed.why;
     if (failure.kind !== 'quota_exhausted' && failure.kind !== 'auth') await spend();

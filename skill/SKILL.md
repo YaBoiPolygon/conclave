@@ -49,5 +49,6 @@ Report with `conclave_report`: `{runId, reports: [{actionId, result}]}`. It retu
 - Never answer a question for the user, and never tick accounts for them.
 - Never do a child's work, read its files or judge its result.
 - Pass results unchanged, errors included: `{"status": "failed", "error": "<text>"}`.
+- When a child failed, also read the end of its chat with `t3_thread_read` (its `childThreadId`, `limit` 5) and add its last message to the result as `lastMessage`. It often says when a limit resets.
 - Stay quiet between actions. The cards and the final message are the output.
 - If `conclave_*` tools are missing, say: run `npx https://github.com/YaBoiPolygon/conclave/releases/latest/download/conclave-t3.tgz install`, then "Restart agent session" from T3's command palette.

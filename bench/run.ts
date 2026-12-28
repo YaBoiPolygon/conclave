@@ -164,7 +164,9 @@ async function reportOne(state: State, key: string, result: Record<string, unkno
     const actionId = rest.slice('council.'.length);
     const a = runOf(t)!.attempts.find((x) => x.id === actionId);
     if (!a) throw new Error(`Unknown key ${key}`);
-    await council.report(t.runId!, [{ actionId, result: { taskId: `bench:${key}`, workState: result.status === 'running' ? 'working' : 'result_available', providerInstanceId: a.target.accountId, model: a.target.modelId, ...result } }]);
+    await council.report(t.runId!, [{ actionId, result: { taskId: a.taskId ?? `bench:${key}`, workState: result.status === 'running' ? 'working' : 'result_available', providerInstanceId: a.target.accountId, model: a.target.modelId, ...result } }]);
+    const after = runOf(t)!.attempts.find((x) => x.id === actionId)!;
+    if (result.status !== 'running' && (after.status === 'running' || after.status === 'issued')) throw new Error(`The council did not accept the report for ${key}. Is its taskId the one that was started?`);
     return;
   }
   const e = t.extras.find((x) => extraKey(t, x) === key);

@@ -33,4 +33,4 @@ Wording comes from T3 Code's adapters and tests, and each pattern has a test. Me
 
 ## Reset times
 
-`resets 5:20pm (Europe/Berlin)`, `try again at Nov 11th, 2026 3:37 PM`, `in 2h 5m` and ISO times are understood, across time zones and daylight saving. With no time given, a pool rests 30 minutes, then 1, 2 and 5 hours if it keeps failing. A resting pool is never probed.
+`resets 5:20pm (Europe/Berlin)`, `try again at Nov 11th, 2026 3:37 PM`, `in 2h 5m` and ISO times are understood, across time zones and daylight saving. T3's summary of a failed task can leave the time out, so the child's own last message is read too. With no time given, a pool rests 30 minutes, then 1, 2 and 5 hours if it keeps failing. A resting pool is never probed.

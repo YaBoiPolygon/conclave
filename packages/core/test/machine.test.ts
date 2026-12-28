@@ -354,6 +354,17 @@ describe('failures', () => {
     expect(h.calls).toHaveLength(1);
   });
 
+  it('takes the reset time from the last message of the failed child', async () => {
+    const h = host('singleAccount');
+    const a = isType(await h.follow(await h.start('eco: write a poem'), (x) => x.type === 'delegate'), 'delegate');
+    h.child = () => 'You have reached your quota for this period.';
+    const started = h.delegate(a.tasks[0]!.arguments);
+    const failed = { ...started, status: 'failed', summary: 'You have reached your quota for this period.', lastMessage: 'Usage Limit Reached. Your limit will reset in 2 days, 21 hours.' };
+    const next = await h.council.report(a.runId!, [{ actionId: a.tasks[0]!.actionId, result: failed }]);
+    const left = Date.parse(runOf(h, next).stop!.resumeAt!) - h.clock;
+    expect(Math.round(left / 3_600_000)).toBe(69);
+  });
+
   it('drops a signed-out account and says so', async () => {
     const h = host('twoLabs');
     h.child = (stage) => (stage === 'draft' ? 'Not logged in · Please run /login' : null);
