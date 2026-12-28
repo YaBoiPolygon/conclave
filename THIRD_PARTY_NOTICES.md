@@ -1,7 +1,7 @@
 # Third-Party Notices & Data Attribution
 
 Original Conclave source code is licensed under the MIT License (see `LICENSE`).
-Conclave integrates with public benchmark sources, open-source packages, and self-hosted fonts under their respective licenses and terms.
+Conclave integrates with public benchmark sources, and open-source packages under their respective licenses and terms.
 
 ## External Benchmark & Discovery Sources (Fetched at Runtime)
 
@@ -24,8 +24,7 @@ Conclave fetches public leaderboard and catalog data at runtime into a local use
 - **Artificial Analysis** (`https://artificialanalysis.ai/data-api/docs`)
   - Attribution: Artificial Analysis (optional, disabled unless `ARTIFICIAL_ANALYSIS_API_KEY` is explicitly provided).
 
-## Bundled Fonts & UI Dependencies
+## Bundled and Installed Packages
 
-- **IBM Plex Sans** (`@fontsource/ibm-plex-sans`) — SIL Open Font License 1.1 (OFL-1.1)
-- **JetBrains Mono** (`@fontsource/jetbrains-mono`) — SIL Open Font License 1.1 (OFL-1.1)
-- **React / Vite / Zod / MCP TypeScript SDK / Vitest / playwright-core / axe-core** — MIT / Apache-2.0 / MPL-2.0 (see `package-lock.json` for exact resolved versions).
+The release bundles Zod, the MCP TypeScript SDK and their dependencies. Their licence texts are in `dist/THIRD_PARTY.txt` of the package.
+`playwright-core` (Apache-2.0) and `axe-core` (MPL-2.0) are installed unmodified from npm.

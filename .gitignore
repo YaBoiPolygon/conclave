@@ -12,3 +12,5 @@ bench/cassettes/private/
 bench/workspaces/
 *.tgz
 *.tsbuildinfo
+packages/cli/LICENSE
+packages/cli/README.md

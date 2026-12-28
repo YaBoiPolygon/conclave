@@ -27,8 +27,8 @@ jobs:
     env:
       CONCLAVE_OFFLINE_ONLY: '1'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: ${{ matrix.node }}
           cache: npm
@@ -50,7 +50,7 @@ jobs:
           mkdir -p "$HOME/.t3/userdata" "$HOME/.claude" "$HOME/.codex"
           echo '{"providerInstances":{"claudeAgent":{"driver":"claudeAgent"},"codex":{"driver":"codex"}}}' > "$HOME/.t3/userdata/settings.json"
           cp "$HOME/.t3/userdata/settings.json" "$RUNNER_TEMP/before.json"
-          npx --yes "$RUNNER_TEMP"/conclave-t3-*.tgz install
+          npx --yes "file:$(ls "$RUNNER_TEMP"/conclave-t3-*.tgz)" install
           "$HOME/.conclave/bin/conclave" doctor
           "$HOME/.conclave/bin/conclave" uninstall
           diff "$HOME/.t3/userdata/settings.json" "$RUNNER_TEMP/before.json"
